@@ -47,7 +47,7 @@ def snapshot():
         pages["ready"] = get("ready")
         if pages["ready"]["environment"] != "PAPER":
             raise ValueError("Wrong environment")
-        for path in ("sync", "head/overview", "head/portfolio", "head/risk", "head/learning",
+        for path in ("head/risk", "head/learning",
                      "head/costs", "head/pipeline", "head/system", "executive/summary"):
             pages[path] = get(path)
         pages["head/intelligence"] = get("head/intelligence?limit=40")
@@ -76,6 +76,9 @@ def snapshot():
         pages["families"] = get("families")
         for index, record in enumerate(pages["families"]["families"], 1):
             record.update(family_id=f"example-{index}", display_name=f"Family {index:02d}")
+        # Fetch time-sensitive data after slower research requests, before changing roles.
+        for path in ("head/portfolio", "head/overview", "sync"):
+            pages[path] = get(path)
         family = get("auth/views")["families"][0]
         view("family", family["family_id"])
         sample = get("family/me")
@@ -119,4 +122,4 @@ if __name__ == "__main__":
                 raise SystemExit(1)
         if not args.loop:
             break
-        time.sleep(60)
+        time.sleep(20)

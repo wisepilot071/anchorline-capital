@@ -103,7 +103,7 @@ export default function Shell({ title, sub, allow, children }: { title: string; 
           <>
             <div className="page-head">
               <div><h1>{title}</h1>{sub && <p className="sub">{sub}</p>}</div>
-              <EnvStatus env={sync.data?.environment} lastOk={sync.lastOk} stale={sync.stale || !!sync.data?.stale || (!!sync.data?.published_at && Date.now() - Date.parse(sync.data.published_at) > 300000)} error={sync.error} />
+              <EnvStatus env={sync.data?.environment} lastOk={sync.data?.snapshot_at ? Date.parse(sync.data.snapshot_at) : sync.lastOk} stale={(!!sync.data?.snapshot_at && Date.now() - Date.parse(sync.data.snapshot_at) > 300000) || sync.stale || !!sync.data?.stale || (!!sync.data?.published_at && Date.now() - Date.parse(sync.data.published_at) > 300000)} error={sync.error} />
             </div>
             {children}
           </>

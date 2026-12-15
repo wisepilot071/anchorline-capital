@@ -86,6 +86,17 @@ class ExitEngine:
                                                       "avg_entry_price": p.avg_entry_price} for p in bpos]),
                                  reconciled=all(x.reconciliation_status != "MISMATCH" for x in s.execute(
                                      select(Position).where(Position.status.in_(LIVE))).scalars()))
+        if self.ctx.mode == "PAPER":
+            by_symbol = {b.ticker: b for b in bpos}
+            for pos in s.scalars(select(Position).where(Position.status.in_(LIVE))):
+                broker = by_symbol.get(pos.ticker)
+                if not broker or pos.quantity_open != broker.qty:
+                    snap.reconciled = False
+                    continue
+                if broker.current_price and broker.current_price > 0 and pos.average_entry_price:
+                    pos.latest_price, pos.latest_price_at = broker.current_price, snap.taken_at
+                    pos.latest_market_value = money(broker.market_value)
+                    pos.unrealized_pnl = money(broker.market_value - pos.average_entry_price * broker.qty)
         s.add(snap)
         if acct.cash <= 0:
             enter_safe_mode(s, "cash_nonpositive", f"broker cash is {acct.cash}")

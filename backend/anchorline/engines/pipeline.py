@@ -69,7 +69,14 @@ def market_data_probe(ctx, s: Session) -> bool:
 def stage_exits(ctx, s: Session, payload: dict | None = None):
     from anchorline.engines.exits.exit_engine import ExitEngine
     probe = market_data_probe(ctx, s)
-    out = ExitEngine(ctx).run(s)
+    engine = ExitEngine(ctx)
+    out = engine.run(s)
+    # Keep account totals current while positions are marked and after the last exit.
+    if ctx.mode == "PAPER":
+        from anchorline.engines.reporting.metrics import latest_snapshot
+        previous = latest_snapshot(s)
+        if out["monitor"]["positions"] or (previous and previous.positions):
+            engine.snapshot_portfolio(s)
     if isinstance(out, dict):
         out["market_data_ok"] = probe
     return out

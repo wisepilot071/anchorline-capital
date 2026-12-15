@@ -1,5 +1,6 @@
 "use client";
 import { MarketWindow } from "@/components/MarketWindow";
+import { HoldingStrip } from "@/components/HoldingStrip";
 import { Company } from "@/components/Company";
 import Link from "next/link";
 import Shell from "@/components/Shell";
@@ -50,6 +51,7 @@ export default function Overview() {
                 <span className="note">since the start ({usd(s.initial_capital, 0)})</span>
               </div>
             </section>
+            <HoldingStrip holdings={d.holdings} />
             <MarketWindow market={pipe.data?.market} inspect={drawer.open} />
 
             <div className="split">

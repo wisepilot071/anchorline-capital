@@ -25,7 +25,7 @@ export function recentActivity(orders: any[] | undefined, trades: any[] | undefi
           detail: t ? `${signedUsd(t.realized_pnl)} · ${exitReason(t.exit_reason)}` : "Exit filled",
           tone: t ? (Number(t.realized_pnl) > 0 ? "gain" as const : Number(t.realized_pnl) < 0 ? "loss" as const : "" as const) : "" as const, opportunityId: o.opportunity_id };
       }
-      return { at, kind: "buy" as const, ticker: o.ticker, text: `Bought ${qty(o.quantity)} shares`, detail: "Opened on verified news", tone: "" as const, opportunityId: o.opportunity_id };
+      return { at, kind: "buy" as const, ticker: o.ticker, text: `Bought ${qty(o.quantity)} shares`, detail: o.opportunity_id ? "Opened on verified news" : "Manual paper entry", tone: "" as const, opportunityId: o.opportunity_id };
     })
     .sort((a, b) => (a.at < b.at ? 1 : -1))
     .slice(0, limit);

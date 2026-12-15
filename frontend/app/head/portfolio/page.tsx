@@ -45,10 +45,11 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
             {d.holdings.map((h: any) => (
               <button key={h.position_id || h.ticker} className="row" onClick={() => h.opportunity_id && onInspect(h.opportunity_id, h.ticker)}>
                 <div>
-                  <div className="row-title"><Company symbol={h.ticker} />{qty(h.quantity)} shares · {usd(h.market_value)}</div>
+                  <div className="row-title"><Company symbol={h.ticker} />{qty(h.quantity)} shares · {usd(h.latest_price)} per share · {usd(h.market_value)} total</div>
+                  <div className="row-sub">Price as of {when(h.latest_price_at)}</div>
                   <div className="row-sub">Bought at {usd(h.average_entry_price)} on {day(h.entry_session)} · must be sold by {when(h.exit_deadline_at, "ET")} · {equity ? ((Number(h.market_value) / equity) * 100).toFixed(1) : "—"}% of portfolio</div>
                 </div>
-                <div className="row-end"><span className={`figure ${signClass(h.unrealized_pnl)}`}>{signedUsd(h.unrealized_pnl)}</span><span className="note">{h.thesis_status === "THESIS_VALID" ? "reason still holds" : h.thesis_status ? human(h.thesis_status).toLowerCase() : "not yet realised"}{h.reconciliation_status && h.reconciliation_status !== "RECONCILED" ? ` · ${human(h.reconciliation_status).toLowerCase()}` : ""}</span></div>
+                <div className="row-end"><span className={`figure ${signClass(h.unrealized_pnl)}`}>{signedUsd(h.unrealized_pnl)}</span><span className="note">{!h.opportunity_id ? "Manual entry" : h.thesis_status === "THESIS_VALID" ? "reason still holds" : h.thesis_status ? human(h.thesis_status).toLowerCase() : "not yet realised"}{h.reconciliation_status && h.reconciliation_status !== "RECONCILED" ? ` · ${human(h.reconciliation_status).toLowerCase()}` : ""}</span></div>
               </button>
             ))}
           </div>
@@ -57,7 +58,7 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
           <div><h3>Orders</h3>
             <Table rows={d.orders} empty="No orders." cols={[
               { h: "Created", r: (o: any) => when(o.created_at) }, { h: "Stock", r: (o: any) => <Company symbol={o.ticker} /> },
-              { h: "Order", r: (o: any) => `${o.side === "BUY" ? "Buy" : "Sell"} · ${human(o.purpose)}` }, { h: "Shares", r: (o: any) => qty(o.quantity), num: true },
+              { h: "Order", r: (o: any) => `${o.side?.toUpperCase() === "BUY" ? "Buy" : "Sell"} · ${human(o.purpose)}` }, { h: "Shares", r: (o: any) => qty(o.quantity), num: true },
               { h: "Type", r: (o: any) => human(o.order_type) }, { h: "Status", r: (o: any) => <StateTag value={o.state} /> },
               { h: "Exit reason", r: (o: any) => (o.exit_reason ? exitReason(o.exit_reason) : "—") }]} /></div>
           <div><h3>Share lots (first in, first out)</h3>

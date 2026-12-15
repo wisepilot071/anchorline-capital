@@ -26,7 +26,7 @@ def latest_snapshot(s: Session) -> PortfolioSnapshot | None:
 
 
 def equity_curve(s: Session, limit: int = 2000) -> list[dict]:
-    rows = s.execute(select(PortfolioSnapshot).order_by(PortfolioSnapshot.taken_at.asc()).limit(limit)).scalars().all()
+    rows = s.execute(select(PortfolioSnapshot).order_by(PortfolioSnapshot.taken_at.desc()).limit(limit)).scalars().all()[::-1]
     return [{"t": ensure_utc(r.taken_at).isoformat(), "equity": str(r.equity), "cash": str(r.cash)} for r in rows]
 
 

@@ -223,7 +223,7 @@ export function BarList({ rows, max, limit, format, empty = "Nothing to show." }
 
 export function EnvStatus({ env, lastOk, stale, error }: { env?: string; lastOk: number | null; stale: boolean; error: string | null }) {
   const paper = env === "PAPER";
-  const fresh = error && !lastOk ? "Backend unreachable" : error || stale ? `Stale · ${ago(lastOk)}` : `Live · ${ago(lastOk)}`;
+  const fresh = error && !lastOk ? "Backend unreachable" : error || stale ? `Stale · ${ago(lastOk)}` : `Snapshot · ${ago(lastOk)}`;
   const tone: Tone = error || stale ? "bad" : "ok";
   return (
     <span className="status-pill" aria-live="polite">
