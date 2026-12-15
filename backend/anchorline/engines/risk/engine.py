@@ -25,6 +25,8 @@ from anchorline.engines.enrichment.enricher import validate_quote
 from anchorline.engines.reliability.ops import safe_mode
 from anchorline.scheduler.calendar import current_or_next_session, holding_deadline, market_state
 
+MIN_ENTRY_USD = Decimal("1000")
+MAX_ENTRY_USD = Decimal("10000")
 LIMIT_SLIPPAGE = Decimal("0.005")  # marketable-limit cap: entry limit = ask * (1 + 0.5%)
 COST_BUFFER = Decimal("0")  # Alpaca paper equities: commission-free; regulatory fees apply to sells only
 OPEN_ORDER_STATES = ("INTENT_CREATED", "RISK_APPROVED", "SUBMITTING", "SUBMISSION_UNCERTAIN", "SUBMITTED",
@@ -159,7 +161,7 @@ class RiskEngine:
         room = min(target, max_exposure - exposure_before)
         min_reserve = max(D(vals["min_cash_reserve_usd"]), Decimal("0.01"))  # cash must stay strictly positive
         cash_room = cash - reserved_all - min_reserve - COST_BUFFER
-        budget = min(room, cash_room)
+        budget = min(room, cash_room, MAX_ENTRY_USD)
         qty = (budget / limit_price).to_integral_value(rounding=ROUND_DOWN) if budget > 0 else Decimal("0")
         adv = (self._opp_snapshot or {}).get("liquidity_context", {}).get("avg_daily_volume_20d")
         liquidity_cap = (D(adv) * self.ctx.settings.MAX_ORDER_PCT_OF_ADV).to_integral_value(rounding=ROUND_DOWN) if adv else Decimal("0")
@@ -176,6 +178,8 @@ class RiskEngine:
         _check(res, "cash_remains_positive", qty >= 1 and res.projected_cash_after > 0
                and res.projected_cash_after >= min_reserve, "CASH_WOULD_BE_NONPOSITIVE",
                {"projected_cash_after": res.projected_cash_after, "min_reserve": min_reserve})
+        _check(res, "entry_value_usd", qty * ask >= MIN_ENTRY_USD and notional <= MAX_ENTRY_USD,
+               "ENTRY_OUTSIDE_USD_RANGE", {"at_ask": qty * ask, "at_limit": notional})
         _check(res, "minimum_one_share", qty >= 1, "SIZE_BELOW_ONE_SHARE", str(qty))
         _check(res, "order_size_vs_liquidity", adv is not None and qty <= liquidity_cap,
                "LIQUIDITY_DATA_MISSING", {"qty": qty, "adv": adv, "cap": liquidity_cap})
@@ -205,6 +209,15 @@ class RiskEngine:
         ask = self._fresh_quote(s, res, opp.ticker)
         if state is not None and ask is not None:
             self._size(s, res, opp.ticker, state, pv, ask, exclude_intent_id)
+            if exclude_intent_id and not res.codes:
+                intent = s.get(OrderIntent, exclude_intent_id)
+                # Submission keeps the original limit and quantity unless downsizing.
+                if intent and intent.quantity <= res.quantity:
+                    _check(res, "retained_entry_value_usd",
+                           intent.limit_price is not None
+                           and intent.quantity * min(ask, intent.limit_price) >= MIN_ENTRY_USD
+                           and intent.quantity * intent.limit_price <= MAX_ENTRY_USD,
+                           "ENTRY_OUTSIDE_USD_RANGE")
         res.approved = not res.codes
         if not res.approved:
             res.quantity = Decimal("0")

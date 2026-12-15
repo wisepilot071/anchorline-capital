@@ -5,7 +5,7 @@ close) is fully deterministic and never calls an LLM. Thesis review is a separat
 if the AI is unavailable it is skipped and mandatory exits continue unaffected.
 
 Exit precedence (lower number = higher priority):
-1 permanent safety remediation · 2 mandatory holding deadline · 3 authorised policy exit ·
+1 position stop loss and permanent safety remediation · 2 mandatory holding deadline · 3 authorised policy exit ·
 4 final pilot reconciliation · 5 verified thesis invalidation · 6 other discretionary exits.
 """
 from __future__ import annotations
@@ -32,6 +32,7 @@ from anchorline.engines.execution.executor import planned_holding_sessions
 from anchorline.scheduler.calendar import holding_deadline, session_on
 from anchorline.schemas.contracts import ThesisCheck
 
+STOP_LOSS_FRACTION = Decimal("0.10")
 PRIORITY = {"SAFETY_REMEDIATION": 1, "HOLDING_DEADLINE": 2, "POLICY_EXIT": 3, "PILOT_FINAL_CLOSE": 4,
             "THESIS_INVALIDATED": 5, "DISCRETIONARY": 6}
 LIVE = ("OPEN", "PARTIALLY_OPEN", "PARTIALLY_CLOSED", "EXIT_REQUIRED", "PENDING_EXIT", "RECONCILIATION_REQUIRED")
@@ -108,8 +109,26 @@ class ExitEngine:
         today = now.astimezone(NY).date()
         pilot_end = self.ctx.settings.PILOT_END_DATE
         sess_today = session_on(s, today)
-        for p in s.execute(select(Position).where(Position.status.in_(LIVE))).scalars().all():
+        positions = s.scalars(select(Position).where(Position.status.in_(LIVE))).all()
+        marks = {}
+        if positions:
+            try:
+                marks = {b.ticker: b.current_price for b in self.ctx.broker.list_positions() if b.qty > 0}
+            except Exception:
+                # Other mandatory exits must still run when marks are unavailable.
+                pass
+        missing = []
+        for p in positions:
             if p.quantity_open <= 0:
+                continue
+            mark = marks.get(p.ticker)
+            if not mark or mark <= 0 or not p.average_entry_price or p.average_entry_price <= 0:
+                missing.append(p.ticker)
+            elif mark <= p.average_entry_price * (1 - STOP_LOSS_FRACTION):
+                p.latest_price, p.latest_price_at = mark, now
+                it = self.exe.create_exit(s, p, "STOP_LOSS_10_PERCENT", PRIORITY["SAFETY_REMEDIATION"])
+                actions.append({"position": p.position_id, "reason": "STOP_LOSS_10_PERCENT",
+                                "intent": it and it.order_intent_id})
                 continue
             # (1) permanent safety remediation: exposure above active limit
             if equity and p.latest_market_value is not None and p.latest_market_value > equity * limit:
@@ -155,6 +174,11 @@ class ExitEngine:
             if p.thesis_status == "THESIS_INVALIDATED":
                 it = self.exe.create_exit(s, p, "VERIFIED_THESIS_INVALIDATION", PRIORITY["THESIS_INVALIDATED"])
                 actions.append({"position": p.position_id, "reason": "THESIS", "intent": it and it.order_intent_id})
+        if missing:
+            raise_incident(s, severity="HIGH", component=self.component, dedupe_key="stop_mark_missing",
+                           description=f"Cannot check loss threshold for {missing}")
+        else:
+            resolve_incident(s, "stop_mark_missing", "Broker marks available")
         # positions needing an exit but lacking an active exit intent (retries after cancel/reject/expiry)
         for p in s.execute(select(Position).where(Position.status == "EXIT_REQUIRED")).scalars().all():
             active = s.execute(select(OrderIntent).where(OrderIntent.position_id == p.position_id,

@@ -361,7 +361,7 @@ def create_app() -> FastAPI:
                         continue
                     market["review"].append({"symbol": ticker, "id": oid, "retry": retry})
         for ticker, state in s.execute(select(OrderIntent.ticker, OrderIntent.state).distinct().where(
-                OrderIntent.side == "BUY", OrderIntent.purpose == "ENTRY",
+                OrderIntent.side == "buy", OrderIntent.purpose == "ENTRY",
                 OrderIntent.state.in_(["RISK_APPROVED", "SUBMITTED", "ACCEPTED", "PARTIALLY_FILLED"]))):
             market["approved" if state == "RISK_APPROVED" else "submitted"].append(ticker)
         return {"opportunities": result, "market": market}
