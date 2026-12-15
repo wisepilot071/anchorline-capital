@@ -381,3 +381,12 @@ pre.block { background: var(--bg); border: 1px solid var(--line); border-radius:
 .review-meta{gap:3px 9px}
 .review-company .company-mark{width:30px;height:30px;border-radius:8px}
 }
+
+.market-window {display:flex;align-items:center;flex-wrap:wrap;gap:14px 38px;padding:18px 22px;margin:16px 0;background:linear-gradient(110deg,#122337,#101824);border:1px solid #253850;border-radius:16px;color:#aebed4;font-size:14px;line-height:1.65}
+.market-window strong {display:block;color:#edf4fc;font-size:16px}
+.market-window time {color:#5be3ac;font-variant-numeric:tabular-nums;white-space:nowrap}
+.review-chips {display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin-top:6px}
+.review-chips button {background:#192a40;border:1px solid #31455f;border-radius:9px;color:white;cursor:pointer;padding:4px 8px;font-size:13px}
+.review-chips button:is(:hover,:focus-visible) {border-color:#5be3ac}
+.review-chips .company-mark {width:22px;height:22px;flex:0 0 22px}
+@media(max-width:560px){.market-window{padding:14px}.review-chips{font-size:12px;gap:4px}.review-chips button{padding:3px 5px}}

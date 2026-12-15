@@ -1,4 +1,5 @@
 "use client";
+import { MarketWindow } from "@/components/MarketWindow";
 import { Company } from "@/components/Company";
 import Link from "next/link";
 import Shell from "@/components/Shell";
@@ -49,6 +50,7 @@ export default function Overview() {
                 <span className="note">since the start ({usd(s.initial_capital, 0)})</span>
               </div>
             </section>
+            <MarketWindow market={pipe.data?.market} inspect={drawer.open} />
 
             <div className="split">
               <Panel title="Performance" action={<span className="legend-inline"><span className="ln" style={{ background: "#338ced" }} aria-hidden />Portfolio <span className="ln" style={{ background: "transparent", borderTop: "2px dashed #8b96a8" }} aria-hidden />Starting value</span>}>

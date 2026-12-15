@@ -1,4 +1,5 @@
 "use client";
+import { MarketWindow } from "@/components/MarketWindow";
 import { useState } from "react";
 import { Mark } from "@/components/Company";
 import { hasScore, outcome } from "@/lib/outcome";
@@ -26,6 +27,7 @@ export default function Intelligence() {
 
   return (
     <Shell title="Intelligence" sub="The news the system found, what it decided, and what it has learned from results." allow={["INVESTMENT_HEAD"]}>
+      <MarketWindow market={pipe.data?.market} inspect={drawer.open} />
       <Tabs label="Intelligence sections" value={tab} onChange={setTab} tabs={[
         { id: "news", label: "News & Opportunities" }, { id: "decisions", label: "AI Decisions" }, { id: "learning", label: "Learning" }]} />
       {tab === "news" && <TabPanel label="News & Opportunities">

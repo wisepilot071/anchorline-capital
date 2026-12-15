@@ -340,7 +340,31 @@ def create_app() -> FastAPI:
             if decision:
                 item.update(proposed_action=decision.proposed_action,
                             decision_rationale=(decision.payload or {}).get("decision_rationale"))
-        return {"opportunities": result}
+        from anchorline.scheduler.calendar import current_or_next_session
+        now = reference_now(s)
+        session = current_or_next_session(s, now)
+        market = {"as_of": now.isoformat(), "review": [], "approved": [], "submitted": []}
+        if session:
+            market.update(opens=session.open_utc.isoformat(), closes=session.close_utc.isoformat())
+            if settings.PILOT_START_DATE <= session.day <= settings.PILOT_END_DATE:
+                cutoff = max(now, session.open_utc) - timedelta(hours=settings.NEWS_FRESHNESS_HOURS)
+                pending = s.execute(select(Opportunity.ticker, Opportunity.opportunity_id,
+                    Opportunity.workflow_state, Opportunity.rejection_codes)
+                    .join(FinancialEvent, FinancialEvent.event_id == Opportunity.event_id)
+                    .where(Opportunity.workflow_state.in_(["OPPORTUNITY_MONITORING", "ENRICHMENT_FAILED"]),
+                           Opportunity.updated_at < session.open_utc, FinancialEvent.verification_state == "VERIFIED",
+                           FinancialEvent.event_timestamp >= cutoff)
+                    .order_by(Opportunity.updated_at).limit(20))
+                for ticker, oid, state, codes in pending:
+                    retry = state == "ENRICHMENT_FAILED"
+                    if retry and not set(codes or []) <= {"MARKET_DATA_INVALID", "MARKET_DATA_UNAVAILABLE"}:
+                        continue
+                    market["review"].append({"symbol": ticker, "id": oid, "retry": retry})
+        for ticker, state in s.execute(select(OrderIntent.ticker, OrderIntent.state).distinct().where(
+                OrderIntent.side == "BUY", OrderIntent.purpose == "ENTRY",
+                OrderIntent.state.in_(["RISK_APPROVED", "SUBMITTED", "ACCEPTED", "PARTIALLY_FILLED"]))):
+            market["approved" if state == "RISK_APPROVED" else "submitted"].append(ticker)
+        return {"opportunities": result, "market": market}
 
     @app.get("/api/head/decision/{opportunity_id}")
     def decision(opportunity_id: str, user: dict = Depends(HEAD), s: Session = Depends(get_db)):
