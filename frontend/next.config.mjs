@@ -7,7 +7,8 @@ export default {
   reactStrictMode: true,
   poweredByHeader: false,
   async rewrites() {
-    return [{ source: "/api/:path*", destination: `${API}/api/:path*` }];
+    if (process.env.VERCEL && !process.env.API_INTERNAL_URL) return [];
+    return { beforeFiles: [{ source: "/api/:path*", destination: `${API}/api/:path*` }], afterFiles: [], fallback: [] };
   },
   async headers() {
     return [{

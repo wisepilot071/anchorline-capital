@@ -63,7 +63,7 @@ def build_paper_context(settings: Settings | None = None) -> Ctx:
     from anchorline.providers.email.gmail import GmailProvider
     from anchorline.providers.filings.sec_edgar import SecCompanyFacts, SecEdgarFilings
     from anchorline.providers.llm.providers import AnthropicLLM, OpenAICompatibleLLM
-    from anchorline.providers.scraping.extractors import FirecrawlExtractor, TrafilaturaExtractor
+    from anchorline.providers.scraping.extractors import FirecrawlExtractor, ScrapingBeeExtractor, TrafilaturaExtractor
 
     s = settings or get_settings()
     assert s.RUN_MODE == "PAPER"
@@ -82,6 +82,8 @@ def build_paper_context(settings: Settings | None = None) -> Ctx:
     extractors: list[ArticleExtractionProvider] = [TrafilaturaExtractor()]
     if s.FIRECRAWL_API_KEY:
         extractors.append(FirecrawlExtractor(s.FIRECRAWL_API_KEY))
+    if s.SCRAPINGBEE_API_KEY:
+        extractors.append(ScrapingBeeExtractor(s.SCRAPINGBEE_API_KEY))
     return Ctx(
         settings=s, mode="PAPER", now=utcnow,
         broker=AlpacaPaperBroker(s.ALPACA_PAPER_API_KEY, s.ALPACA_PAPER_API_SECRET, s.ALPACA_PAPER_BASE_URL),

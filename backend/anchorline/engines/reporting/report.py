@@ -266,6 +266,48 @@ class ReportingEngine:
         return " ".join(parts)
 
     # ------------------------------------------------------------ generate + send
+    def paper_message(self, data, day):
+        def money(value):
+            return f"${Decimal(value):,.2f}" if value is not None else "unavailable"
+
+        summary = data["summary"]
+        opened, closed = data["opened"], data["closed"]
+        activity = f"{len(opened)} opened, {len(closed)} closed" if opened or closed else "No trades"
+        subject = f"{day:%d %b} | {activity} | {money(summary['equity'])} paper portfolio"
+        lines = ["Hi Karthik,", "",
+                 f"The paper portfolio is worth {money(summary['equity'])}, including {money(summary['cash'])} in cash. "
+                 f"Total profit or loss since the start is {money(summary['total_pnl'])}."]
+        if not opened and not closed:
+            if data["safe_mode"].get("active"):
+                reason = "New entries are paused while a safety check is unresolved."
+            elif not data["policy"]["values"].get("new_positions_enabled", True):
+                reason = "New entries are paused as requested."
+            elif not data["events_detected"]:
+                reason = "We found no new events to act on."
+            elif not data["events_verified"]:
+                reason = "We could not independently verify the news we reviewed."
+            else:
+                reason = "No opportunity cleared all our checks for evidence, timing and risk."
+            lines.extend(["", "We made no trades during this reporting period. " + reason])
+        for row in opened + closed:
+            if "avg_price" in row:
+                text = f"We bought {row['quantity']} shares of {row['ticker']} at {money(row['avg_price'])}. " + str(row["reason"] or row["event"])
+            else:
+                text = (f"We sold {row['ticker']} at {money(row['exit_price'])} after {row['holding_sessions']} trading session(s). "
+                        f"Result: {money(row['pnl'])}. Reason: {row['exit_reason'].replace('_', ' ').lower()}.")
+            lines.extend(["", text])
+            for link in row["evidence_links"][:2]:
+                if link["url"].startswith("https://"):
+                    lines.append(link["url"])
+        if data["holdings"]:
+            lines.extend(["", "Still open: " + ", ".join(h["ticker"] for h in data["holdings"]) + "."])
+        if data["pending_exit_orders"]:
+            lines.append(f"Exit orders awaiting confirmation: {data['pending_exit_orders']}.")
+        stats = summary["trade_stats"]
+        lines.extend(["", f"We have closed {stats['completed_trades']} of the {stats['target']} trades needed for the review.",
+                      "", "Regards,", "Anchorline Capital"])
+        return subject, "\n".join(lines)
+
     def generate(self, s: Session, *, report_type: str = "DAILY", report_date=None, related_email_id: str | None = None) -> EmailReport:
         now = self.ctx.now()
         env = self.ctx.mode
@@ -280,7 +322,7 @@ class ReportingEngine:
         data = self.collect(s, ensure_utc(start), now)
         narrative, source = None, "TEMPLATE"
         llm = self.ctx.llm_primary
-        if llm is not None and not llm.awaiting_credentials:
+        if env != "PAPER" and llm is not None and not llm.awaiting_credentials:
             from anchorline.engines.intelligence.llm_runner import run_llm_task
             det = self._template_summary(data, self.quiet_day_reason(data))
             run = run_llm_task(s, self.ctx, task="report_narrative", schema=None,
@@ -300,6 +342,10 @@ class ReportingEngine:
         tag = "" if env == "PAPER" else " SIMULATION"
         subject = (f"[Anchorline{tag}] Daily report {report_date.isoformat()}" if report_type == "DAILY"
                    else f"[Anchorline{tag}] Portfolio report (requested)")
+        if env == "PAPER":
+            subject, body = self.paper_message(data, report_date)
+            if report_type != "DAILY":
+                subject = "Requested update | " + subject
         rep = EmailReport(report_key=key, report_type=report_type, report_date=report_date,
                           recipient=self.ctx.settings.DAILY_REPORT_RECIPIENT, subject=subject, body=body,
                           data=jsonable(data), narrative_source=source, environment=env, related_email_id=related_email_id)

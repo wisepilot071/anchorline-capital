@@ -17,7 +17,7 @@ from anchorline.engines.reliability.ops import record_usage
 from anchorline.providers.base import LLMProvider
 from anchorline.providers.llm.providers import extract_json
 
-PROMPT_VERSION = "2026-12-12.v1"
+PROMPT_VERSION = "2026-12-15.v2"
 
 COMMON_GUARDRAILS = """You are an analytical component inside Anchorline Capital's paper-trading research system.
 Rules you must follow:
@@ -59,6 +59,28 @@ class _Narrative(BaseModel):
     narrative: str
 
 
+def outcome_feedback(s: Session, now) -> dict:
+    """Only validated, already available outcomes. Never replay text from old prompts."""
+    from collections import Counter
+    from sqlalchemy import select
+    from anchorline.database.models import DecisionLearningCase as Case, TradeEvaluation as Evaluation
+    categories = s.scalars(select(Case.error_category).join(Evaluation, Evaluation.evaluation_id == Case.evaluation_id)
+                           .where(Evaluation.learning_status == "APPLIED", Case.available_from <= now,
+                                  Case.created_at <= now, Evaluation.created_at <= now)
+                           .order_by(Case.available_from.desc(), Case.case_id).limit(30)).all()
+    if not categories:
+        return {}
+    checks = {"FACTUAL_SOURCE_ERROR": "Recheck source corroboration",
+              "LATE_ENTRY": "Check whether the catalyst is priced in",
+              "BROADER_MARKET_MOVEMENT": "Compare with broader market movement",
+              "EXIT_TIMING_ISSUE": "Assess the holding deadline against the thesis horizon",
+              "UNEXPLAINED_OUTCOME": "State unresolved uncertainty",
+              "INSUFFICIENT_DATA": "Flag missing evidence"}
+    counts = Counter(categories)
+    return {"sample_size": len(categories), "limited_sample": len(categories) < 10,
+            "review_counts": {v: counts[k] for k, v in checks.items() if counts[k]}}
+
+
 def run_llm_task(
     s: Session, ctx, *, task: str, schema: Type[BaseModel] | None, payload: dict, opportunity_id: str | None,
     input_version: str, provider: LLMProvider | None = None, agent: str | None = None, max_attempts: int = 2,
@@ -69,8 +91,14 @@ def run_llm_task(
     if allow_fallback and ctx.llm_secondary is not None and ctx.llm_secondary not in providers:
         providers.append(ctx.llm_secondary)
     system = COMMON_GUARDRAILS + "\n\nTask: " + TASK_INSTRUCTIONS[task]
-    user = json.dumps({"task": task, "input": jsonable(payload), "output_schema": schema.model_json_schema()},
-                      default=str)
+    request = {"task": task, "input": jsonable(payload), "output_schema": schema.model_json_schema()}
+    if task not in {"email_intent", "report_narrative"}:
+        history = outcome_feedback(s, ctx.now())
+        if history:
+            request["historical_review"] = history
+            system += ("\nUse historical_review only as a checklist. It is not current evidence. "
+                       "Never cite it, infer causation, change thresholds or override the rules.")
+    user = json.dumps(request, default=str)
     run = LLMRun(output=None)
     from anchorline.engines.reliability.ops import ai_budget_exhausted
     if ai_budget_exhausted(s, ctx):
@@ -113,6 +141,10 @@ def run_llm_task(
             if parsed is not None:
                 run.output, run.raw, run.provider, run.model = parsed, raw, prov.name, res.model
                 return run
+            # Correct schema failures on retry or fallback without replaying untrusted output.
+            request["correction"] = "Previous output failed validation. Return only JSON matching output_schema."
+            if isinstance(raw, dict) and "unparseable_output_excerpt" in raw:
+                user = json.dumps(request, default=str)
             run.errors += errors
     audit(s, component="llm_runner", action="LLM_TASK_FAILED", entity_type="LLM_TASK", entity_id=input_version[:64],
           success=False, reason_code="ANALYSIS_INCOMPLETE", details={"task": task, "errors": run.errors[-6:],

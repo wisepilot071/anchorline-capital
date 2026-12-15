@@ -24,6 +24,9 @@ def stage_calendar(ctx, s: Session, payload: dict | None = None):
 
 
 def stage_health(ctx, s: Session, payload: dict | None = None):
+    if ctx.mode == "PAPER" and not (payload or {}).get("run_checks"):
+        from anchorline.database.models import ProviderHealth
+        return {r.provider: r.status for r in s.scalars(select(ProviderHealth))}
     rows = persist_provider_health(s, ctx, run_checks=bool((payload or {}).get("run_checks")))
     s.commit()
     return {r.provider: r.status for r in rows}
@@ -157,7 +160,18 @@ def stage_thesis_review(ctx, s: Session, payload: dict | None = None):
 
 def stage_daily_report(ctx, s: Session, payload: dict | None = None):
     from anchorline.engines.reporting.report import ReportingEngine
-    rep = ReportingEngine(ctx).generate(s, report_type="DAILY")
+    from datetime import date, timedelta
+    from anchorline.core.util import NY
+    from anchorline.scheduler.calendar import session_on
+    now = ctx.now()
+    day = now.astimezone(NY).date()
+    scheduled = (payload or {}).get("report_date")
+    if scheduled:
+        session = session_on(s, day)
+        if (date.fromisoformat(scheduled) != day or not session or now >= session.close_utc
+                or now < session.open_utc - timedelta(minutes=ctx.settings.REPORT_MINUTES_BEFORE_OPEN)):
+            return {"delivery": "OUTSIDE_SESSION_WINDOW"}
+    rep = ReportingEngine(ctx).generate(s, report_type="DAILY", report_date=day)
     return {"report_key": rep.report_key, "delivery": rep.delivery_status}
 
 
@@ -177,7 +191,7 @@ STAGES = {
 # priority: lower number runs first (spec 5: protective work before new research)
 STAGE_PRIORITY = {
     "exits": 10, "reconcile": 15, "fills": 20, "email": 25, "calendar": 30, "health": 35, "entries": 40,
-    "analyze": 50, "enrich": 55, "verify": 60, "collect": 65, "on_demand_report": 70, "daily_report": 70,
+    "analyze": 65, "enrich": 60, "verify": 55, "collect": 50, "on_demand_report": 70, "daily_report": 70,
     "thesis_review": 75, "learning": 80,
 }
 STAGE_QUEUE = {

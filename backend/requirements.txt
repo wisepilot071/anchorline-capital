@@ -12,3 +12,4 @@ trafilatura==2.0.0
 lxml==6.2.1
 python-dateutil==2.9.0.post0
 tzdata==2026.6
+cryptography==51.0.1

@@ -58,6 +58,7 @@ def verify_token(secret: str, token: str) -> dict | None:
 
 # ------------------------------------------------------------------ secret redaction (defence in depth)
 _SECRET_SETTINGS = ("APP_SECRET_KEY", "ALPACA_PAPER_API_KEY", "ALPACA_PAPER_API_SECRET", "PRIMARY_LLM_API_KEY",
+                    "SCRAPINGBEE_API_KEY", "EMAIL_ACCESS_TOKEN", "EMAIL_CLIENT_ID",
                     "SECONDARY_LLM_API_KEY", "FIRECRAWL_API_KEY", "EMAIL_CLIENT_SECRET", "EMAIL_REFRESH_TOKEN",
                     "INVESTMENT_HEAD_PASSWORD", "EXECUTIVE_PASSWORD", "FAMILY_VIEWER_PASSWORD")
 _PATTERNS = [

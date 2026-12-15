@@ -89,7 +89,8 @@ class GmailProvider(HttpProvider, EmailProvider):
 
     def fetch_new(self, cursor: str | None) -> tuple[list[InboundEmail], str | None]:
         after_ms = int(cursor) if cursor else int((time.time() - 3 * 86400) * 1000)
-        q = f"in:inbox after:{after_ms // 1000}"
+        from anchorline.core.config import PERMANENT
+        q = f"in:inbox from:{PERMANENT.authorized_sender} after:{after_ms // 1000}"
         ids, token = [], None
         while True:
             params = {"q": q, "maxResults": 100}
@@ -114,7 +115,7 @@ class GmailProvider(HttpProvider, EmailProvider):
                 provider_message_id=m["id"], rfc_message_id=(hv("Message-ID") or [None])[0], thread_id=m.get("threadId"),
                 sender_address=addr.lower(), sender_display=display, recipient=to, subject=(hv("Subject") or [""])[0],
                 received_at=datetime.fromtimestamp(internal / 1000, tz=timezone.utc), body=_plain_body(m.get("payload", {})),
-                auth_results=parse_auth_results(hv("Authentication-Results") + hv("ARC-Authentication-Results")),
+                auth_results=parse_auth_results([v for v in hv("Authentication-Results") if v.strip().lower().startswith("mx.google.com;")][:1]),
             ))
             max_ms = max(max_ms, internal)
         return out, str(max_ms)

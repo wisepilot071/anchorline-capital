@@ -85,6 +85,7 @@ export default function Shell({ title, sub, allow, children }: { title: string; 
         <div className="tickers" aria-label="Environment, open positions and latest completed trades">
           <span className={`strip-status${paper ? " paper" : ""}`}><span className="dot" aria-hidden />
             {!sync.data ? "Checking environment…" : paper ? "Alpaca paper account · no real money" : "Simulation · not broker data"}</span>
+          {sync.data?.published_at && <span className="strip-status">{Date.now() - Date.parse(sync.data.published_at) > 300000 ? "Delayed · " : ""}Updated {new Date(sync.data.published_at).toLocaleTimeString()}</span>}
           {chips.map((c) => {
             const dir = c.change === null ? "flat" : c.change > 0 ? "up" : c.change < 0 ? "down" : "flat";
             const inner = <><span className="sym">{c.ticker}</span>{c.price && <span className="px">{c.price}</span>}

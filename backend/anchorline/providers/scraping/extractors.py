@@ -11,6 +11,7 @@ import json
 from datetime import datetime
 from decimal import Decimal
 from urllib.parse import urljoin, urlparse
+from urllib.request import getproxies, proxy_bypass
 
 import httpx
 from dateutil import parser as dtparser
@@ -133,4 +134,54 @@ class FirecrawlExtractor(HttpProvider, ArticleExtractionProvider):
                                 md.get("author"), published, host, status, q)
 
     def health_check(self) -> ProviderStatus:
+        if not self.awaiting_credentials:
+            self.status.connection_verified = False
+            data = self._request("GET", "https://api.firecrawl.dev/v2/team/credit-usage",
+                                 headers={"Authorization": f"Bearer {self.key}"}).json()
+            self.status.connection_verified = data.get("success") is True
+        return self.status
+
+
+class ScrapingBeeExtractor(TrafilaturaExtractor):
+    """Last fallback for allowed public pages. Keep query credentials out of HTTP logs."""
+    def __init__(self, api_key: str):
+        HttpProvider.__init__(self, "scrapingbee", {"SCRAPINGBEE_API_KEY": api_key})
+        self.key = api_key
+
+    def _get(self, path: str, **params) -> httpx.Response:
+        # Use the transport directly because Client.send logs complete request URLs.
+        req = httpx.Request("GET", "https://app.scrapingbee.com/api/v1/" + path,
+                            params={"api_key": self.key, **params},
+                            extensions={"timeout": self.timeout.as_dict()})
+        proxy = None if proxy_bypass(req.url.host) else getproxies().get("https")
+        with httpx.HTTPTransport(proxy=proxy) as transport:
+            response = transport.handle_request(req)
+            try:
+                if response.status_code != 200:
+                    raise ProviderError(f"ScrapingBee HTTP {response.status_code}", ErrorClass.INVALID_INPUT)
+                chunks = bytearray()
+                for chunk in response.iter_bytes():
+                    chunks.extend(chunk)
+                    if len(chunks) > MAX_BYTES:
+                        raise ProviderError("Response too large", ErrorClass.INVALID_INPUT)
+                return httpx.Response(200, content=bytes(chunks), headers={
+                    "Spb-Resolved-Url": response.headers.get("Spb-Resolved-Url", ""),
+                    "Spb-Initial-Status-Code": response.headers.get("Spb-Initial-Status-Code", ""),
+                })
+            finally:
+                response.close()
+
+    def _fetch(self, url: str, allowed: list[str]) -> tuple[httpx.Response, str]:
+        validate_url(url, allowed)
+        response = self._get("", url=url, render_js="false", transparent_status_code="true")
+        final = response.headers["Spb-Resolved-Url"]
+        if response.headers["Spb-Initial-Status-Code"] != "200" or not final:
+            raise ProviderError("Unexpected upstream response", ErrorClass.INVALID_INPUT)
+        validate_url(final, allowed)
+        return response, final
+
+    def health_check(self) -> ProviderStatus:
+        if not self.awaiting_credentials:
+            self.status.connection_verified = False
+            self.status.connection_verified = "max_api_credit" in self.tracked(lambda: self._get("usage")).json()
         return self.status

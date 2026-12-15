@@ -19,7 +19,7 @@ from anchorline.database.models import EmailReport, WorkerHeartbeat
 from anchorline.engines.pipeline import STAGE_PRIORITY, STAGE_QUEUE
 from anchorline.engines.reliability.ops import get_meta, raise_incident, resolve_incident
 from anchorline.scheduler import locks
-from anchorline.scheduler.calendar import market_state, next_open
+from anchorline.scheduler.calendar import market_state, session_on
 from anchorline.scheduler.queue import enqueue, recover_expired
 from anchorline.core.security import redact
 
@@ -55,23 +55,25 @@ def tick(s: Session, ctx) -> dict:
         j = enqueue(s, job_type=stage, queue=STAGE_QUEUE[stage], priority=STAGE_PRIORITY[stage], idempotency_key=key)
         if j is not None and j.status == "QUEUED":
             queued.append(stage)
-    # daily report: 30 minutes before the next open (quiet days included)
-    nxt = next_open(s, now)
-    if nxt is not None:
-        due = nxt - timedelta(minutes=ctx.settings.REPORT_MINUTES_BEFORE_OPEN)
-        report_date = nxt.astimezone(NY).date()
-        if now >= due:
-            enqueue(s, job_type="daily_report", queue="reporting", priority=STAGE_PRIORITY["daily_report"],
-                    idempotency_key=f"{ctx.mode}:daily_report:{report_date.isoformat()}",
-                    payload={"report_date": report_date.isoformat()})
-            queued.append("daily_report")
-            # missed-report detection: 10 minutes before open the report must exist
-            if now >= nxt - timedelta(minutes=10):
-                rep = s.execute(select(EmailReport).where(
-                    EmailReport.report_key == f"daily:{ctx.mode}:{now.astimezone(NY).date().isoformat()}")).scalar_one_or_none()
-                if rep is None or rep.delivery_status != "SENT":
-                    raise_incident(s, severity="HIGH", component="scheduler", dedupe_key=f"daily_report_late:{report_date}",
-                                   description="Daily report not delivered 10 minutes before open")
+    # Catch up after downtime only while today's exchange session is still relevant.
+    day = now.astimezone(NY).date()
+    session = session_on(s, day)
+    if ctx.mode == "PAPER" and not ctx.settings.PILOT_START_DATE <= day <= ctx.settings.PILOT_END_DATE:
+        session = None
+    if session and now >= session.open_utc - timedelta(minutes=ctx.settings.REPORT_MINUTES_BEFORE_OPEN):
+        key = f"daily:{ctx.mode}:{day.isoformat()}"
+        rep = s.scalar(select(EmailReport).where(EmailReport.report_key == key))
+        incident = f"daily_report_late:{day}"
+        if rep is None and now < session.close_utc:
+            job = enqueue(s, job_type="daily_report", queue="reporting", priority=STAGE_PRIORITY["daily_report"],
+                          idempotency_key=f"{ctx.mode}:daily_report:{day}", payload={"report_date": day.isoformat()})
+            if job and job.status == "QUEUED":
+                queued.append("daily_report")
+        if rep and rep.delivery_status == "SENT":
+            resolve_incident(s, incident, "Daily report delivered")
+        elif now >= session.open_utc - timedelta(minutes=10):
+            raise_incident(s, severity="HIGH", component="scheduler", dedupe_key=incident,
+                           description="Daily report missed its pre-open delivery window")
     s.commit()
     return {"market_state": state, "queued": queued}
 

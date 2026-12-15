@@ -69,6 +69,7 @@ def main(argv=None):  # pragma: no cover - process entrypoint
     try:
         while True:
             try:
+                s.expire_all()
                 if work_once(s, ctx, worker_id, queues) is None:
                     heartbeat(s, worker_id, queues)
                     time.sleep(args.poll)

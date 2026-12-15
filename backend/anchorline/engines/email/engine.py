@@ -15,14 +15,15 @@ from sqlalchemy.orm import Session
 
 from anchorline.core.config import PERMANENT
 from anchorline.core.resilience import retry_call
-from anchorline.core.util import D, display_times, utcnow
+from anchorline.core.security import redact
+from anchorline.core.util import NY, D, display_times, utcnow
 from anchorline.database.audit import audit, emit
 from anchorline.database.models import EmailCommand, EmailMessage, EmailReport, Position
 from anchorline.domain.policy import PolicyViolation, apply_policy_change, get_active_policy
 from anchorline.engines.email.parser import (
     INFO_COMMANDS, POLICY_COMMANDS, command_key, normalize_command, rule_based_parse,
 )
-from anchorline.engines.reliability.ops import get_meta, raise_incident, set_meta
+from anchorline.engines.reliability.ops import get_meta, raise_incident, resolve_incident, set_meta
 from anchorline.schemas.contracts import EmailIntent
 
 OPEN_POSITION_STATES = ("OPEN", "PARTIALLY_CLOSED", "EXIT_REQUIRED", "EXIT_PENDING", "PENDING_ENTRY")
@@ -194,8 +195,8 @@ class EmailCommandEngine:
                     applied_pv = pv
                     for r, _ in policy_rows:
                         r.validation_status, r.policy_version_id = "APPLIED", pv.policy_version_id
-                    lines.append(f"Applied as policy version {pv.version_number}. Changed: "
-                                 + ", ".join(f"{k} {pc.previous_values.get(k)} -> {pc.new_values.get(k)}" for k in pc.changed_fields))
+                    lines.append(f"We updated the paper portfolio rules. "
+                                 + ", ".join(f"{k.replace('_', ' ')} from {pc.previous_values.get(k)} to {pc.new_values.get(k)}" for k in pc.changed_fields))
                 except PolicyViolation as pvx:
                     for r, _ in policy_rows:
                         r.validation_status, r.validation_errors = "REJECTED_UNSAFE", pvx.codes
@@ -203,7 +204,8 @@ class EmailCommandEngine:
         s.commit()
         sync = self.synchronize(s, applied_pv, [n for _, n in policy_rows]) if applied_pv else {}
         if sync:
-            lines.append(f"Synchronisation: {sync}")
+            if sync.get("pending_entries_cancelled_or_cancel_requested"):
+                lines.append(f"Pending orders flagged for cancellation: {sync['pending_entries_cancelled_or_cancel_requested']}.")
         for r, n in info_rows:
             r.validation_status = "APPLIED"
             if n["type"] == "REQUEST_PORTFOLIO_REPORT":
@@ -214,7 +216,7 @@ class EmailCommandEngine:
                 lines.append("A thesis review of all open positions has been queued; results will appear in the next report.")
         em.processing_state = "APPLIED" if any(r.validation_status == "APPLIED" for r, _ in valid_rows) else "REJECTED_UNSAFE"
         t = display_times(self.ctx.now())
-        self._reply(s, em, "Instruction processed",
+        self._reply(s, em, "Pilot update applied" if em.processing_state == "APPLIED" else "Pilot rules unchanged",
                     "\n".join(lines) + f"\n\nEffective: {t['ist']} / {t['new_york']} / {t['utc']}"
                     + "\nPermanent rules (paper trading only, max 10% per stock, max 3 sessions, positive cash, verified news) always apply.")
         emit(s, event_type="EMAIL_INSTRUCTION_PROCESSED", entity_id=em.email_id, producer=self.component,
@@ -350,10 +352,9 @@ class EmailCommandEngine:
         if rep:
             return rep
         env = "PAPER" if self.ctx.mode == "PAPER" else "SIMULATION"
-        body = (f"[Anchorline Capital — {env}]\n\nRegarding your email \"{em.subject[:150]}\" received "
-                f"{display_times(em.received_at)['ist']}:\n\n{text}\n\n— Anchorline Capital automated system (paper trading only)")
+        body = f"Hi Karthik,\n\nThank you for your note.\n{text}\n\nRegards,\nAnchorline Capital"
         rep = EmailReport(report_key=key, report_type="CONFIRMATION", recipient=self.settings.AUTHORIZED_EMAIL_SENDER,
-                          subject=f"[Anchorline{'' if env == 'PAPER' else ' SIMULATION'}] {title}", body=body,
+                          subject=title if env == "PAPER" else f"[SIMULATION] {title}", body=body,
                           environment=env, related_email_id=em.email_id, data={"title": title})
         s.add(rep)
         s.flush()
@@ -372,11 +373,14 @@ class EmailCommandEngine:
                                                           idempotency_key=rep.report_key, in_reply_to=in_reply_to),
                              attempts=3, base_delay=0.05 if self.ctx.mode == "SIMULATION" else 2.0)
             rep.provider_message_id, rep.delivery_status, rep.last_error = mid, "SENT", None
+            resolve_incident(s, f"email_send_{rep.report_key}"[:120], "Delivery confirmed")
+            if rep.report_type == "DAILY":
+                resolve_incident(s, f"daily_report_late:{rep.report_date}", "Delivery confirmed")
             audit(s, component=self.component, action="EMAIL_SENT", entity_type="EMAIL_REPORT", entity_id=rep.report_id,
                   details={"type": rep.report_type, "provider_message_id": mid})
             return True
         except Exception as exc:  # noqa: BLE001
-            rep.delivery_status, rep.last_error = "RETRY_PENDING", str(exc)[:300]
+            rep.delivery_status, rep.last_error = "RETRY_PENDING", redact(exc)[:300]
             raise_incident(s, severity="MEDIUM", component=self.component, dedupe_key=f"email_send_{rep.report_key}"[:120],
                            description=f"Email delivery failed for {rep.report_type}; will retry.", affected=[rep.report_id])
             return False
@@ -384,7 +388,16 @@ class EmailCommandEngine:
     def retry_pending(self, s: Session) -> int:
         n = 0
         for rep in s.execute(select(EmailReport).where(EmailReport.delivery_status.in_(["RETRY_PENDING", "PENDING", "AWAITING_CREDENTIALS"]),
-                                                       EmailReport.send_attempts < 8)).scalars().all():
+                                                       EmailReport.send_attempts < 8).with_for_update(skip_locked=True)).scalars().all():
+            if rep.report_type == "DAILY" and rep.report_date:
+                from anchorline.scheduler.calendar import session_on
+                session = session_on(s, rep.report_date)
+                now = self.ctx.now()
+                if rep.report_date < now.astimezone(NY).date() or (session and now >= session.close_utc):
+                    rep.delivery_status = "EXPIRED"
+                    continue
+                if not session or rep.report_date != now.astimezone(NY).date():
+                    continue
             if self.deliver(s, rep):
                 n += 1
         s.commit()

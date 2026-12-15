@@ -101,7 +101,9 @@ class OpenAICompatibleLLM(HttpProvider, LLMProvider):
 
     def health_check(self) -> ProviderStatus:
         try:
-            self.complete_json("Reply with a JSON object.", 'Return {"ok": true}', max_tokens=20)
+            result = self.complete_json("Reply with a JSON object.", 'Return {"ok": true}', max_tokens=512)
+            if json.loads(result.text).get("ok") is not True:
+                raise ValueError("Invalid JSON health response")
             self.status.connection_verified = True
         except Exception:  # noqa: BLE001
             self.status.connection_verified = False

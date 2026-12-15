@@ -1,0 +1,109 @@
+"""Only publish the read-only paper pilot projection. Use a local, private API."""
+import argparse
+import base64
+import gzip
+import json
+import time
+from datetime import datetime, timezone
+
+import httpx
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from dotenv import dotenv_values
+
+HOST = "https://anchorline-capital-kappa.vercel.app"
+OMIT = set("""provider_metadata details hostname last_error last_error_message raw raw_response
+    originating_email_id email_id related_email_id command_id provider_message_id request_id
+    account_id broker_order_id client_order_id enriched_snapshot excerpt body auth_results
+    header headers description correlation_id locked_by extracted_content payload_raw
+    original_message user_email notes""".split())
+
+
+def clean(value):
+    if isinstance(value, list):
+        return [clean(v) for v in value]
+    if isinstance(value, dict):
+        return {k: clean(v) for k, v in value.items() if k not in OMIT}
+    if isinstance(value, str) and ("@" in value or "Bearer " in value):
+        return "[private]"
+    return value
+
+
+def snapshot():
+    pages = {}
+    with httpx.Client(base_url="http://127.0.0.1:8100/api/", timeout=20, trust_env=False) as c:
+        def get(path):
+            return c.get(path).raise_for_status().json()
+
+        def view(name, fid=None):
+            r = c.post("auth/view", json={"view": name, "family_id": fid}).raise_for_status()
+            c.headers["Authorization"] = "Bearer " + r.json()["token"]
+
+        view("head")
+        pages["ready"] = get("ready")
+        if pages["ready"]["environment"] != "PAPER":
+            raise ValueError("Wrong environment")
+        for path in ("sync", "head/overview", "head/portfolio", "head/risk", "head/learning",
+                     "head/costs", "head/pipeline", "head/system", "executive/summary"):
+            pages[path] = get(path)
+        pages["head/intelligence"] = get("head/intelligence?limit=40")
+        for e in pages["head/intelligence"]["events"]:
+            e.pop("facts", None)
+        for o in pages["head/pipeline"]["opportunities"][:40]:
+            path = "head/decision/" + o["opportunity_id"]
+            decision = get(path)
+            decision.update(audit=[], agent_analyses=[], broker_orders=[])
+            pages[path] = decision
+        system = pages["head/system"]
+        system.update(recent_audit=[])
+        for job in system["recent_jobs"]:
+            job.pop("payload", None)
+        reports = pages["executive/summary"]["reports"]
+        pages["head/email"] = dict(messages=[], commands=[], policy_changes=[], reports=[
+            dict(report_type="DAILY", report_date=r["date"], delivery_status=r["status"],
+                 subject="Daily paper update", report_key=r["key"]) for r in reports])
+        family = get("auth/views")["families"][0]
+        view("family", family["family_id"])
+        sample = get("family/me")
+        sample["allocation"]["family_id"] = "sample"
+        pages["family/me"] = sample
+        pages["families"] = dict(families=[sample["allocation"]], basis=sample["basis"],
+                                 sum_validated=sample["sum_validated"])
+    return clean(pages)
+
+
+def publish(url):
+    env = dotenv_values(".env")
+    key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(env["DASHBOARD_SIGNING_SEED"]))
+    pages = snapshot()
+    stamp = int(time.time()*1000)
+    raw = json.dumps(dict(stamp=stamp, pages=pages), separators=(",", ":"))
+    for name, value in env.items():
+        if value and len(value) > 7 and any(k in name for k in ("KEY", "TOKEN", "SECRET", "PASSWORD", "SEED", "CLIENT_ID")):
+            if value in raw:
+                raise ValueError("Refusing private data")
+    data = base64.b64encode(gzip.compress(raw.encode()))
+    sig = base64.b64encode(key.sign(data)).decode()
+    with httpx.Client(timeout=30) as client:
+        r = client.post(url+"/api/publish", content=data, headers={"x-signature": sig})
+        print("Update", r.status_code, len(data), flush=True)
+        r.raise_for_status()
+        check = client.get(url+"/api/sync").raise_for_status().json()
+        if check.get("published_at") != datetime.fromtimestamp(stamp/1000, timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z"):
+            raise ValueError("Dashboard verification failed")
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--local", action="store_true")
+    parser.add_argument("--loop", action="store_true")
+    args = parser.parse_args()
+    while True:
+        try:
+            publish("http://127.0.0.1:3100" if args.local else HOST)
+        except Exception as exc:
+            print("Update failed", type(exc).__name__, flush=True)
+            if not args.loop:
+                raise SystemExit(1)
+        if not args.loop:
+            break
+        time.sleep(90)

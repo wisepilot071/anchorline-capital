@@ -69,6 +69,8 @@ class Settings(BaseSettings):
     SECONDARY_LLM_BASE_URL: str = "https://api.openai.com/v1"
 
     FIRECRAWL_API_KEY: str = ""
+    SCRAPINGBEE_API_KEY: str = ""
+    EMAIL_ACCESS_TOKEN: str = ""
     SEC_USER_AGENT: str = ""  # e.g. "Anchorline Capital research contact@example.com" (SEC requires contact)
 
     EMAIL_PROVIDER: Literal["gmail", "none"] = "gmail"
