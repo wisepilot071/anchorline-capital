@@ -28,7 +28,7 @@ HEARTBEAT_STALE_SECONDS = 120
 
 # stage -> (interval minutes when market OPEN, interval otherwise or None = skip)
 CADENCE = {
-    "exits": (1, 15), "fills": (1, 15), "reconcile": (5, 30), "email": (2, 2), "entries": (1, None),
+    "exits": (1, 15), "fills": (1, 15), "reconcile": (5, 10), "email": (2, 2), "entries": (1, None),
     "collect": (5, 15), "verify": (5, 15), "enrich": (5, 30), "analyze": (5, 30), "health": (5, 10),
     "calendar": (720, 720), "learning": (15, 60), "thesis_review": (30, None), "on_demand_report": (2, 2),
 }
@@ -52,7 +52,9 @@ def tick(s: Session, ctx) -> dict:
         if stage == "thesis_review" and get_meta(s, "position_review_requested"):
             iv = 1
         key = f"{ctx.mode}:{stage}:{_bucket(now, iv)}"
-        j = enqueue(s, job_type=stage, queue=STAGE_QUEUE[stage], priority=STAGE_PRIORITY[stage], idempotency_key=key)
+        probe = stage == "health" and now.minute < iv and ctx.mode == "PAPER"
+        j = enqueue(s, job_type=stage, queue=STAGE_QUEUE[stage], priority=STAGE_PRIORITY[stage],
+                    idempotency_key=key, payload={"run_checks": True} if probe else None)
         if j is not None and j.status == "QUEUED":
             queued.append(stage)
     # Catch up after downtime only while today's exchange session is still relevant.
@@ -84,6 +86,14 @@ def watchdog(s: Session, now: datetime) -> dict:
     for hb in s.execute(select(WorkerHeartbeat)).scalars().all():
         age = (now - ensure_utc(hb.last_heartbeat)).total_seconds()
         if hb.status != "STOPPED" and age > HEARTBEAT_STALE_SECONDS:
+            replacement = any(other.worker_id != hb.worker_id and other.queues == hb.queues
+                              and other.status != "STOPPED"
+                              and (now - ensure_utc(other.last_heartbeat)).total_seconds() < HEARTBEAT_STALE_SECONDS
+                              for other in s.scalars(select(WorkerHeartbeat)))
+            if replacement:
+                hb.status = "STOPPED"
+                resolve_incident(s, f"worker_stale:{hb.worker_id}", "Replacement worker is active")
+                continue
             stale.append(hb.worker_id)
             raise_incident(s, severity="HIGH", component="watchdog", dedupe_key=f"worker_stale:{hb.worker_id}",
                            description=f"worker {hb.worker_id} heartbeat {int(age)}s old")
@@ -103,7 +113,14 @@ def main(argv=None):  # pragma: no cover - process entrypoint
     args = ap.parse_args(argv)
     settings = get_settings()
     ctx = build_context(settings)
-    startup(settings, ctx)
+    if settings.RUN_MODE == "PAPER":
+        from anchorline.bootstrap import init_database
+        init_database(settings, create_tables=False)
+        from anchorline.core.context import assert_environment
+        with SessionLocal() as check:
+            assert_environment(check, settings.RUN_MODE)
+    else:
+        startup(settings, ctx)
     owner = locks.make_owner("scheduler")
     while True:
         token = locks.try_acquire(LEADER_LOCK, owner, ttl_seconds=int(args.interval * 3))

@@ -324,6 +324,8 @@ class VerificationEngine:
         results = {}
         for eid in sorted(set(touched) | set(pending)):
             results[eid] = self.verify_event(s, eid)
+            if self.ctx.mode == "PAPER":
+                s.commit()
         return results
 
 

@@ -27,11 +27,11 @@ def main():
         raise SystemExit()
     signal.signal(signal.SIGTERM, stop)
     try:
-        while utcnow().astimezone(NY).date() <= cfg.PILOT_END_DATE:
+        while cfg.PILOT_START_DATE <= utcnow().astimezone(NY).date() <= cfg.PILOT_END_DATE:
             for name, queues in services.items():
                 if name in children and children[name].poll() is None:
                     continue
-                args = (["anchorline.workers.worker", "--queues", *queues] if queues
+                args = (["anchorline.workers.worker", "--poll", "5", "--queues", *queues] if queues
                         else ["anchorline.scheduler.master"])
                 children[name] = subprocess.Popen([sys.executable, "-m", *args],
                                                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

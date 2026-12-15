@@ -81,3 +81,32 @@ def test_reports_only_no_orders_or_duplicate_send(sim):
     sim.at(2026, 12, 15, 21, 1)
     assert check_report(sim.s, sim.ctx, sessions) == "EXPIRED"
     assert len(sim.world.email.sent) == 1
+
+
+def test_recheck_bad_premarket_quote_once_at_open(sim, monkeypatch):
+    from dataclasses import replace
+    from anchorline.database.models import Opportunity
+    from anchorline.simulation.scenarios import positive_earnings
+    sim.at(2026, 12, 14, 14, 0)
+    positive_earnings(sim.world, "SIMNV")
+    quote = sim.ctx.market_data.latest_quote
+    monkeypatch.setattr(sim.ctx.market_data, "latest_quote",
+                        lambda symbol: replace(quote(symbol), bid=999, ask=1))
+    sim.run("calendar", "collect", "verify", "enrich")
+    opp = sim.s.scalar(select(Opportunity))
+    assert opp.workflow_state == "ENRICHMENT_FAILED"
+    monkeypatch.setattr(sim.ctx.market_data, "latest_quote", quote)
+    sim.at(2026, 12, 14, 14, 31)
+    sim.run("enrich")
+    assert opp.workflow_state == "DATA_ENRICHED"
+    assert sim.run("enrich")["enrich"] == []
+
+
+def test_plain_language_paper_email(sim):
+    from anchorline.engines.reporting.report import ReportingEngine
+    engine = ReportingEngine(sim.ctx)
+    sim.run("reconcile")
+    data = engine.collect(sim.s, sim.ctx.now()-timedelta(days=1), sim.ctx.now())
+    subject, body = engine.paper_message(data, sim.ctx.now().date())
+    assert "No trades" in subject and "$100,000" in subject
+    assert body.startswith("Hi Karthik,") and "no trades" in body and len(body.split()) < 100

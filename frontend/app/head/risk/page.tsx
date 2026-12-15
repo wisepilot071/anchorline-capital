@@ -193,8 +193,8 @@ function Email({ m }: { m: any }) {
           </div>
         )}
       </Panel>
-      <Drawer open={!!report} onClose={() => setReport(null)} title={report?.subject || "Report"} sub={report ? `${human(report.report_type)} · ${when(report.generated_at)} · to ${report.recipient}` : undefined}>
-        {report && <pre className="block" style={{ marginTop: 16, maxHeight: "none" }}>{report.body}</pre>}
+      <Drawer open={!!report} onClose={() => setReport(null)} title={report?.subject || "Report"} sub={report ? `${human(report.report_type)} · ${when(report.generated_at)}${report.recipient ? " · to " + report.recipient : ""}` : undefined}>
+        {report && <pre className="block" style={{ marginTop: 16, maxHeight: "none" }}>{report.body || "The public dashboard shows delivery status only. Message contents are private."}</pre>}
       </Drawer>
     </div>
   );

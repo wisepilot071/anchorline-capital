@@ -100,12 +100,19 @@ class EnrichmentEngine:
                 "volatility_20d_pct": round(statistics.pstdev(rets) * 100, 3),
                 "return_5d_pct": round((closes[-1] / closes[-6] - 1) * 100, 3)}
 
-    def enrich_event(self, s: Session, event_id: str) -> Opportunity | None:
+    def enrich_event(self, s: Session, event_id: str, *, refresh=False) -> Opportunity | None:
         ev = s.get(FinancialEvent, event_id)
-        if ev.workflow_state != "FINANCIAL_EVENT_CREATED" or ev.verification_state != "VERIFIED":
+        states = {"DATA_ENRICHED", "ENRICHMENT_FAILED"} if refresh else {"FINANCIAL_EVENT_CREATED"}
+        if ev.workflow_state not in states or ev.verification_state != "VERIFIED":
             return None
         opp = s.execute(select(Opportunity).where(Opportunity.event_id == ev.event_id,
                                                   Opportunity.ticker == ev.ticker)).scalar_one_or_none()
+        if refresh:
+            if not opp or opp.workflow_state not in ("ENRICHMENT_FAILED", "OPPORTUNITY_MONITORING"):
+                return None
+            opp.rejection_codes = []
+            opp.score = None
+            opp.final_decision_id = None
         if opp is None:
             opp = Opportunity(event_id=ev.event_id, ticker=ev.ticker, workflow_state="FINANCIAL_EVENT_CREATED",
                               correlation_id=ev.correlation_id)
@@ -263,8 +270,28 @@ class EnrichmentEngine:
         out = []
         for eid in ids:
             opp = self.enrich_event(s, eid)
+            if self.ctx.mode == "PAPER":
+                s.commit()
             if opp:
                 out.append(opp.opportunity_id)
+        now = self.ctx.now()
+        if market_state(s, now) == "OPEN":
+            from anchorline.scheduler.calendar import session_on
+            opened = session_on(s, now.astimezone(NY).date()).open_utc
+            pending = s.execute(select(Opportunity).join(FinancialEvent, FinancialEvent.event_id == Opportunity.event_id)
+                .where(Opportunity.workflow_state.in_(["OPPORTUNITY_MONITORING", "ENRICHMENT_FAILED"]),
+                       Opportunity.updated_at < opened, FinancialEvent.verification_state == "VERIFIED",
+                       FinancialEvent.event_timestamp >= now - timedelta(hours=self.ctx.settings.NEWS_FRESHNESS_HOURS))
+                .order_by(Opportunity.updated_at).limit(20)).scalars().all()
+            for old in pending:
+                if old.workflow_state == "ENRICHMENT_FAILED" and not set(old.rejection_codes or []) <= {
+                        "MARKET_DATA_INVALID", "MARKET_DATA_UNAVAILABLE"}:
+                    continue
+                refreshed = self.enrich_event(s, old.event_id, refresh=True)
+                if refreshed:
+                    out.append(refreshed.opportunity_id)
+                if self.ctx.mode == "PAPER":
+                    s.commit()
         return out
 
 

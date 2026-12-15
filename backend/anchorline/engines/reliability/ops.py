@@ -129,7 +129,8 @@ FREE_PROVIDERS = {
 def configured_llm_prices() -> dict:
     """Per-million-token prices must be configured explicitly (LLM_PRICING_JSON); never guessed.
     Example: {"claude-sonnet-5-5": {"input": "3.00", "output": "15.00"}}"""
-    raw = os.environ.get("LLM_PRICING_JSON", "")
+    from dotenv import dotenv_values
+    raw = os.environ.get("LLM_PRICING_JSON") or dotenv_values(".env").get("LLM_PRICING_JSON", "")
     try:
         return json.loads(raw) if raw else {}
     except json.JSONDecodeError:

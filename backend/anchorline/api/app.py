@@ -193,7 +193,8 @@ def create_app() -> FastAPI:
     def ready(s: Session = Depends(get_db)):
         try:
             env = environment_label(s)
-            hb = s.execute(select(WorkerHeartbeat)).scalars().all()
+            hb = [w for w in s.scalars(select(WorkerHeartbeat)) if w.status != "STOPPED"
+                  and (utcnow() - ensure_utc(w.last_heartbeat)).total_seconds() < 120]
             return {"status": "ready", "environment": env, "workers": len(hb)}
         except Exception:  # noqa: BLE001
             return JSONResponse({"status": "not_ready"}, status_code=503)

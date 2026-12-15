@@ -128,7 +128,7 @@ function Allocations({ d, fam, limit }: { d: any; fam: any; limit?: number }) {
               { h: "Started with", r: (f: any) => usd(f.initial_allocation), num: true }, { h: "Value now", r: (f: any) => usd(f.current_value), num: true },
               { h: "Change", r: (f: any) => <span className={signClass(f.pnl)}>{signedUsd(f.pnl)}</span>, num: true },
               { h: "Return", r: (f: any) => <span className={signClass(f.return)}>{pct(f.return, 3)}</span>, num: true }]} />
-            <p className="note" style={{ marginTop: 10 }}><Icon name="info" size={13} /> To see exactly what a family sees, choose it under “Viewing as”.</p>
+            <p className="note" style={{ marginTop: 10 }}><Icon name="info" size={13} /> Choose a representative family under “Viewing as” to see its share of the paper portfolio.</p>
           </>
         )}
       </Panel>

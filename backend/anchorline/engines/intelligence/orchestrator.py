@@ -166,4 +166,6 @@ class IntelligenceEngine:
         out = {}
         for opp in s.execute(select(Opportunity).where(Opportunity.workflow_state == "DATA_ENRICHED")).scalars().all():
             out[opp.opportunity_id] = self.analyze(s, opp)
+            if self.ctx.mode == "PAPER":
+                s.commit()
         return out

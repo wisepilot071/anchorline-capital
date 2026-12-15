@@ -81,7 +81,7 @@ class ReportingEngine:
                                          .where(EventEvidence.event_id == event_id)).all():
                     links.append({"url": art.canonical_url, "headline": art.headline[:200], "role": ev.role})
             return {"event": fe.title if fe else None, "event_type": fe.event_type if fe else None,
-                    "reason": (dec.payload or {}).get("thesis") or (dec.payload or {}).get("rationale") if dec else None,
+                    "reason": (dec.payload or {}).get("decision_rationale") or (dec.payload or {}).get("thesis") or (dec.payload or {}).get("rationale") if dec else None,
                     "evidence_links": links}
 
         opened_rows = [{"ticker": p.ticker, "quantity": str(p.quantity_opened_total), "avg_price": str(p.average_entry_price),
@@ -131,6 +131,9 @@ class ReportingEngine:
             "safe_mode": safe_mode(s),
             "cost": jsonable(cost), "pending_exit_orders": len(pending_exits),
         }
+        from anchorline.database.models import PortfolioSnapshot
+        first = s.scalar(select(PortfolioSnapshot.taken_at).order_by(PortfolioSnapshot.taken_at).limit(1))
+        data["first_snapshot"] = ensure_utc(first).isoformat() if first else None
         return data
 
     def quiet_day_reason(self, data: dict) -> str | None:
@@ -276,7 +279,7 @@ class ReportingEngine:
         subject = f"{day:%d %b} | {activity} | {money(summary['equity'])} paper portfolio"
         lines = ["Hi Karthik,", "",
                  f"The paper portfolio is worth {money(summary['equity'])}, including {money(summary['cash'])} in cash. "
-                 f"Total profit or loss since the start is {money(summary['total_pnl'])}."]
+                 f"Change since the start: {money(summary['total_pnl'])}."]
         if not opened and not closed:
             if data["safe_mode"].get("active"):
                 reason = "New entries are paused while a safety check is unresolved."
@@ -288,6 +291,10 @@ class ReportingEngine:
                 reason = "We could not independently verify the news we reviewed."
             else:
                 reason = "No opportunity cleared all our checks for evidence, timing and risk."
+            if day == self.ctx.settings.PILOT_START_DATE + timedelta(days=1) and data["summary"]["trade_stats"]["completed_trades"] == 0 and self.ctx.settings.RUN_MODE == "PAPER" and data["summary"]["as_of"] and not data["holdings"]:
+                first = data.get("first_snapshot")
+                if first and datetime.fromisoformat(first).astimezone(NY).date() > self.ctx.settings.PILOT_START_DATE:
+                    reason = "The workers started after the first session. We are reviewing news ahead of today's open."
             lines.extend(["", "We made no trades during this reporting period. " + reason])
         for row in opened + closed:
             if "avg_price" in row:

@@ -195,7 +195,7 @@ class EmailCommandEngine:
                     applied_pv = pv
                     for r, _ in policy_rows:
                         r.validation_status, r.policy_version_id = "APPLIED", pv.policy_version_id
-                    lines.append(f"We updated the paper portfolio rules. "
+                    lines.append(f"Applied as policy version {pv.version_number}. We changed "
                                  + ", ".join(f"{k.replace('_', ' ')} from {pc.previous_values.get(k)} to {pc.new_values.get(k)}" for k in pc.changed_fields))
                 except PolicyViolation as pvx:
                     for r, _ in policy_rows:

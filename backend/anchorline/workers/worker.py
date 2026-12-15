@@ -30,7 +30,24 @@ def work_once(s: Session, ctx, worker_id: str, queues: list[str] | None = None) 
     if job is None:
         return None
     heartbeat(s, worker_id, queues or [], "BUSY", job.job_id)
-    res = run_stage(ctx, s, job.job_type, job.payload)
+    import threading
+    from anchorline.scheduler.queue import extend_lease
+    done = threading.Event()
+    job_id = job.job_id
+    def renew():
+        from anchorline.database.models import ScheduledJob
+        while not done.wait(45):
+            with SessionLocal() as session:
+                current = session.get(ScheduledJob, job_id)
+                if not current or current.status != "RUNNING" or not extend_lease(session, current, worker_id):
+                    return
+                heartbeat(session, worker_id, queues or [], "BUSY", job_id)
+    if ctx.mode == "PAPER":
+        threading.Thread(target=renew, daemon=True).start()
+    try:
+        res = run_stage(ctx, s, job.job_type, job.payload)
+    finally:
+        done.set()
     if res["ok"]:
         complete(s, job, worker_id)
     else:
@@ -61,7 +78,14 @@ def main(argv=None):  # pragma: no cover - process entrypoint
     args = ap.parse_args(argv)
     settings = get_settings()
     ctx = build_context(settings)
-    startup(settings, ctx)
+    if settings.RUN_MODE == "PAPER":
+        from anchorline.bootstrap import init_database
+        init_database(settings, create_tables=False)
+        from anchorline.core.context import assert_environment
+        with SessionLocal() as check:
+            assert_environment(check, settings.RUN_MODE)
+    else:
+        startup(settings, ctx)
     worker_id = f"worker-{socket.gethostname()[:40]}-{new_id('w')[-8:]}"
     queues = [q.strip() for q in args.queues.split(",") if q.strip()]
     s = SessionLocal()

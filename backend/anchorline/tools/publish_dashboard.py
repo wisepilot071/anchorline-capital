@@ -28,6 +28,11 @@ def clean(value):
     return value
 
 
+def audit_summary(entries):
+    fields = ("audit_id", "timestamp", "component", "action", "entity_type", "new_state", "success", "hash")
+    return [{k: e.get(k) for k in fields} for e in entries]
+
+
 def snapshot():
     pages = {}
     with httpx.Client(base_url="http://127.0.0.1:8100/api/", timeout=20, trust_env=False) as c:
@@ -51,23 +56,31 @@ def snapshot():
         for o in pages["head/pipeline"]["opportunities"][:40]:
             path = "head/decision/" + o["opportunity_id"]
             decision = get(path)
-            decision.update(audit=[], agent_analyses=[], broker_orders=[])
+            decision.update(audit=audit_summary(decision["audit"]), broker_orders=[])
+            for analysis in decision["agent_analyses"]:
+                if not analysis.get("valid"):
+                    analysis["output"] = {}
+                analysis.pop("validation_errors", None)
             pages[path] = decision
         system = pages["head/system"]
-        system.update(recent_audit=[])
+        system["recent_audit"] = audit_summary(system["recent_audit"])
+        system["workers"] = [w for w in system["workers"] if w["status"] != "STOPPED"
+                             and time.time() - datetime.fromisoformat(w["last_heartbeat"]).timestamp() < 120]
         for job in system["recent_jobs"]:
             job.pop("payload", None)
-        reports = pages["executive/summary"]["reports"]
+        reports = get("head/email")["reports"]
+        fields = ("report_id", "report_type", "report_date", "delivery_status", "generated_at",
+                  "narrative_source", "send_attempts", "subject")
         pages["head/email"] = dict(messages=[], commands=[], policy_changes=[], reports=[
-            dict(report_type="DAILY", report_date=r["date"], delivery_status=r["status"],
-                 subject="Daily paper update", report_key=r["key"]) for r in reports])
+            {k: r.get(k) for k in fields} for r in reports if r["report_type"] in {"DAILY", "STATUS"}])
+        pages["families"] = get("families")
+        for index, record in enumerate(pages["families"]["families"], 1):
+            record.update(family_id=f"example-{index}", display_name=f"Family {index:02d}")
         family = get("auth/views")["families"][0]
         view("family", family["family_id"])
         sample = get("family/me")
         sample["allocation"]["family_id"] = "sample"
         pages["family/me"] = sample
-        pages["families"] = dict(families=[sample["allocation"]], basis=sample["basis"],
-                                 sum_validated=sample["sum_validated"])
     return clean(pages)
 
 
@@ -106,4 +119,4 @@ if __name__ == "__main__":
                 raise SystemExit(1)
         if not args.loop:
             break
-        time.sleep(90)
+        time.sleep(60)

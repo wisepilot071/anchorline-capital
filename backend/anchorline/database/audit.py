@@ -55,6 +55,9 @@ def audit(
     policy_version_id: str | None = None, evidence: list | None = None, success: bool = True,
     reason_code: str | None = None, details: dict | None = None,
 ) -> AuditEvent:
+    if s.get_bind().dialect.name == "postgresql":
+        from sqlalchemy import text
+        s.execute(text("SELECT pg_advisory_xact_lock(728194)"))
     last = s.execute(select(AuditEvent.hash).order_by(AuditEvent.audit_id.desc()).limit(1)).scalar()
     ev = AuditEvent(
         timestamp=utcnow().replace(microsecond=0), component=component, action=action,
