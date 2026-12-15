@@ -1,12 +1,14 @@
 "use client";
 import { useState } from "react";
+import { Mark } from "@/components/Company";
+import { hasScore, outcome } from "@/lib/outcome";
 import Shell from "@/components/Shell";
 import { BarList, ErrorNote, Icon, Loading, More, Panel, StateTag, Status, TabPanel, Table, Tabs, useTab } from "@/components/ui";
 import { EventPerformanceChart, SourceReliabilityChart } from "@/components/charts";
 import { DecisionDrawer, useDrawer } from "@/components/DecisionDetail";
 import { usePoll } from "@/lib/usePoll";
 import { human, pct, when } from "@/lib/format";
-import { decisionStatus, eventType, reason, strength, verificationStatus } from "@/lib/plain";
+import { eventType, reason, verificationStatus } from "@/lib/plain";
 
 const TABS = ["news", "decisions", "learning"] as const;
 type Tab = (typeof TABS)[number];
@@ -27,8 +29,8 @@ export default function Intelligence() {
       <Tabs label="Intelligence sections" value={tab} onChange={setTab} tabs={[
         { id: "news", label: "News & Opportunities" }, { id: "decisions", label: "AI Decisions" }, { id: "learning", label: "Learning" }]} />
       {tab === "news" && <TabPanel label="News & Opportunities">
-        <ErrorNote error={intel.error} />
-        {!intel.data ? <Loading /> : <News events={intel.data.events} articles={intel.data.articles} oppByEvent={oppByEvent} onInspect={drawer.open} />}
+        <ErrorNote error={intel.error || pipe.error} />
+        {!intel.data || (!pipe.data && !pipe.error) ? <Loading /> : <News events={intel.data.events} articles={intel.data.articles} oppByEvent={oppByEvent} onInspect={drawer.open} />}
       </TabPanel>}
       {tab === "decisions" && <TabPanel label="AI Decisions">
         <ErrorNote error={pipe.error} />
@@ -43,33 +45,75 @@ export default function Intelligence() {
   );
 }
 
+function ReviewTools({items, filters, filter, choose, query, search}:any) {
+  return <>
+    <div className="review-tools">
+      <div className="review-filters" role="group" aria-label="Filter results">
+        {Object.entries(filters).map(([name, test])=>
+          <button key={name} aria-pressed={filter===name} onClick={()=>choose(name)}>
+            {name}<span>{items.filter(test as (x:any)=>boolean).length}</span>
+          </button>)}
+      </div>
+      <input type="search" aria-label="Search ticker or headline" placeholder="Search ticker or headline" value={query} onChange={e=>search(e.target.value)} />
+    </div>
+    <details className="score-guide"><summary>How does scoring work?</summary>
+      <p>Verified news can still lead to a skip. Only a proposed buy that passes independent review and evidence checks gets a score out of 100. Scores of 85 or higher qualify for risk checks. Missing required data blocks a trade.</p>
+    </details>
+  </>;
+}
+
+function ReviewRow({e,o,expanded,select}: {e?:any;o?:any;expanded?:boolean;select:()=>void}) {
+  const result = outcome(o,e);
+  const ticker=e?.ticker || o.ticker;
+  const verification=e && verificationStatus(e.verification_state);
+  const count=e?.independent_source_count;
+  return <button className="review-row" aria-expanded={expanded} onClick={select}>
+    <span className="review-company"><Mark symbol={ticker}/><b>{ticker}</b></span>
+    <span className="review-story">
+      <strong>{e?.title || "Opportunity review"}</strong>
+      <span className="review-meta">
+        {e && e.event_type!=="OTHER" && <span>{eventType(e.event_type)}</span>}
+        <span>{when(expanded===undefined ? o.updated_at : e.first_seen_at)}</span>
+        {e && <span>{count} independent source{count===1?"":"s"}</span>}
+        {e && o && <span className={"review-"+verification.tone}>{verification.label}</span>}
+      </span>
+      <span className="review-why">{result.why}</span>
+    </span>
+    <span className="review-result">
+      {hasScore(o) && <span className="review-score">{Number(o.score).toFixed(1)} <small>/ 100</small></span>}
+      <span className={"review-tag review-"+result.tone}>{result.label}</span>
+    </span>
+    <span className="review-arrow"><Icon name="chevron" size={15}/></span>
+  </button>;
+}
+
+function matches(query:string,e:any,o?:any) {
+  return [e?.ticker,o?.ticker,e?.title,o?.decision_rationale].join(" ").toLowerCase().includes(query.trim().toLowerCase());
+}
+
 function News({ events, articles, oppByEvent, onInspect }: { events: any[]; articles: any[]; oppByEvent: Record<string, any>; onInspect: (id: string, t?: string, title?: string) => void }) {
   const [open, setOpen] = useState<string | null>(null);
   const sorted = [...events].sort((a, b) => (a.first_seen_at < b.first_seen_at ? 1 : -1));
+  const [filter,choose]=useState("All");
+  const [query,search]=useState("");
+  const filters:Record<string,(e:any)=>boolean> = {
+    All:()=>true, Verified:e=>e.verification_state==="VERIFIED",
+    Scored:e=>hasScore(oppByEvent[e.event_id]),
+    "Not verified":e=>e.verification_state!=="VERIFIED",
+  };
+  const visible=sorted.filter(filters[filter]).filter(e=>matches(query,e,oppByEvent[e.event_id]));
   return (
-    <Panel title="Financial events" hint="newest first · select one for its sources">
-      {sorted.length === 0 ? <div className="empty">No financial events detected yet. The system checks the news continuously.</div> : (
-        <div className="rows">
-          {sorted.map((e) => {
-            const opp = oppByEvent[e.event_id];
-            const ver = verificationStatus(e.verification_state);
-            const str = strength(opp?.score);
-            const dec = decisionStatus(opp?.workflow_state);
-            const isOpen = open === e.event_id;
-            return (
-              <div key={e.event_id}>
-                <button className="row" aria-expanded={isOpen} onClick={() => setOpen(isOpen ? null : e.event_id)}>
-                  <div>
-                    <div className="row-title"><span className="ticker">{e.ticker}</span>{e.title}</div>
-                    <div className="row-sub">{eventType(e.event_type)} · {when(e.first_seen_at)} · <Status tone={ver.tone}>{ver.label}</Status> · {e.independent_source_count} independent source{e.independent_source_count === 1 ? "" : "s"}</div>
-                  </div>
-                  <div className="row-end">
-                    {opp ? <><span className="small">Strength <strong className="num">{opp.score ? Number(opp.score).toFixed(0) : "—"}</strong> · {str.label}</span><Status tone={dec.tone}>{dec.label}</Status></> : <span className="note">No opportunity</span>}
-                  </div>
-                </button>
-                {isOpen && (
-                  <div className="tabpanel" style={{ padding: "4px 4px 18px" }}>
-                    {(e.rejection_reasons || []).length > 0 && <p className="small loss" style={{ marginBottom: 8 }}>{e.rejection_reasons.map(reason).join("; ")}</p>}
+    <Panel title="Financial events" hint="Select a story to see its sources">
+      <ReviewTools {...{items:sorted,filters,filter,choose,query,search}}/>
+      {visible.length===0 ? <div className="empty">{sorted.length?"No stories match these filters.":"No events yet."}</div> : (
+        <div className="review-list">
+          {visible.map(e=>{
+            const opp=oppByEvent[e.event_id];
+            const isOpen=open===e.event_id;
+            return <div key={e.event_id}>
+              <ReviewRow e={e} o={opp} expanded={isOpen} select={()=>setOpen(isOpen?null:e.event_id)}/>
+              {isOpen && <div className="review-details">
+                <p>{outcome(opp,e).why}</p>
                     <ul className="feed">
                       {(e.evidence || []).map((x: any, i: number) => (
                         <li key={i}>
@@ -81,9 +125,8 @@ function News({ events, articles, oppByEvent, onInspect }: { events: any[]; arti
                     </ul>
                     {opp && <button className="linkbtn" style={{ marginTop: 10 }} onClick={() => onInspect(opp.opportunity_id, e.ticker, e.title)}>See the full decision trail →</button>}
                   </div>
-                )}
-              </div>
-            );
+                }
+              </div>;
           })}
         </div>
       )}
@@ -103,27 +146,20 @@ function News({ events, articles, oppByEvent, onInspect }: { events: any[]; arti
 
 function Decisions({ opps, eventById, onInspect }: { opps: any[]; eventById: Record<string, any>; onInspect: (id: string, t?: string, title?: string) => void }) {
   const sorted = [...opps].sort((a, b) => (a.updated_at < b.updated_at ? 1 : -1));
+  const [filter,choose]=useState("All");
+  const [query,search]=useState("");
+  const filters:Record<string,(o:any)=>boolean>={
+    All:()=>true, Scored:hasScore, "AI skipped":o=>o.proposed_action==="SKIP",
+    "Data issues":o=>["ANALYSIS_INCOMPLETE","ENRICHMENT_FAILED"].includes(o.workflow_state),
+  };
+  const visible=sorted.filter(filters[filter]).filter(o=>matches(query,eventById[o.event_id],o));
   return (
-    <Panel title="What the AI decided" hint="select a decision for the complete analysis">
-      {sorted.length === 0 ? <div className="empty">No decisions yet.</div> : (
-        <div className="rows">
-          {sorted.map((o) => {
-            const dec = decisionStatus(o.workflow_state);
-            const ev = eventById[o.event_id];
-            const why = (o.rejection_codes || []).map(reason).join("; ");
-            return (
-              <button key={o.opportunity_id} className="row" onClick={() => onInspect(o.opportunity_id, o.ticker, ev?.title)}>
-                <div>
-                  <div className="row-title"><span className="ticker">{o.ticker}</span>{ev?.title || "Opportunity"}</div>
-                  <div className="row-sub">{why || (o.score ? `Strength ${Number(o.score).toFixed(1)} of 100 · ${strength(o.score).label.toLowerCase()}` : "Did not reach scoring")} · {when(o.updated_at)}</div>
-                </div>
-                <div className="row-end"><Status tone={dec.tone}>{dec.label}</Status><Icon name="chevron" size={14} /></div>
-              </button>
-            );
-          })}
-        </div>
-      )}
-      <p className="note" style={{ marginTop: 14 }}>Five AI analysts propose; an independent critic reviews; deterministic rules have the final say. 85+ strength is required before risk checks.</p>
+    <Panel title="AI decisions" hint="Select a company for the full decision trail">
+      <ReviewTools {...{items:sorted,filters,filter,choose,query,search}}/>
+      <div className="review-list">{visible.map(o=>
+        <ReviewRow key={o.opportunity_id} o={o} e={eventById[o.event_id]} select={()=>onInspect(o.opportunity_id,o.ticker,eventById[o.event_id]?.title)}/>
+      )}</div>
+      {!visible.length && <p className="empty">{sorted.length?"No decisions match these filters.":"No decisions yet."}</p>}
     </Panel>
   );
 }

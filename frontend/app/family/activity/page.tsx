@@ -1,4 +1,5 @@
 "use client";
+import { Company } from "@/components/Company";
 import Shell from "@/components/Shell";
 import { Delta, ErrorNote, Loading, More, Panel } from "@/components/ui";
 import { usePoll } from "@/lib/usePoll";
@@ -18,7 +19,7 @@ export default function FamilyActivity() {
               <div className="rows">
                 {d.recent_trades.map((t: any, i: number) => (
                   <div key={i} className="row">
-                    <div><div className="row-title"><span className="ticker">{t.ticker}</span>{Number(t.pnl_share) >= 0 ? "Sold at a gain" : "Sold at a loss"}</div>
+                    <div><div className="row-title"><Company symbol={t.ticker} />{Number(t.pnl_share) >= 0 ? "Sold at a gain" : "Sold at a loss"}</div>
                       <div className="row-sub">{when(t.exit_at, "ET")} · {exitReason(t.exit_reason)}</div></div>
                     <div className="row-end"><span className={`figure ${signClass(t.pnl_share)}`}>{signedUsd(t.pnl_share)}</span><span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Delta v={t.return} digits={3} /><span className="note">on the trade</span></span></div>
                   </div>

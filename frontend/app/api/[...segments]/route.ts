@@ -32,6 +32,16 @@ export async function GET(req: Request){
   if(typeof raw!=="string") return reply({detail:"Waiting for a signed portfolio update. Please refresh shortly."},503);
   const {stamp,pages}=unpack(raw);
   if(!Object.prototype.hasOwnProperty.call(pages,p)) return reply({detail:"This record is private or unavailable."},404);
+  if(p==="head/pipeline") {
+    for(const o of pages[p].opportunities) {
+      const detail=pages["head/decision/"+o.opportunity_id];
+      const final=detail?.proposals?.find((x:{decision_id:string})=>x.decision_id===o.final_decision_id);
+      if(final) {
+        o.proposed_action=final.proposed_action;
+        o.decision_rationale=final.payload?.decision_rationale;
+      }
+    }
+  }
   if(p==="sync") pages[p].published_at = new Date(stamp).toISOString();
   if(p==="ready" && Date.now()-stamp>300000) return reply({status:"stale",stamp},503);
   return reply(pages[p]);

@@ -1,4 +1,5 @@
 "use client";
+import { Company } from "@/components/Company";
 import Link from "next/link";
 import Shell from "@/components/Shell";
 import { AllocationBreakdown, BarList, ErrorNote, Icon, Kpis, Loading, Panel } from "@/components/ui";
@@ -85,7 +86,7 @@ export default function Overview() {
                     {activity.map((a, i) => (
                       <button key={i} className="row" onClick={() => a.opportunityId && drawer.open(a.opportunityId, a.ticker)} aria-label={`${a.text} ${a.ticker}, open decision trail`}>
                         <div>
-                          <div className="row-title"><Icon name={a.kind} size={14} /><span className="ticker">{a.ticker}</span>{a.text}</div>
+                          <div className="row-title"><Icon name={a.kind} size={14} /><Company symbol={a.ticker} />{a.text}</div>
                           <div className={`row-sub ${a.tone}`}>{a.detail}</div>
                         </div>
                         <div className="row-end"><span className="note">{when(a.at, "ET")}</span></div>

@@ -1,12 +1,14 @@
 "use client";
 /** Level 3: the complete, immutable trail for one opportunity, from news to learning.
  * Used by the decision drawer (Intelligence, Portfolio) and the full-page inspector. */
+import { outcome } from "@/lib/outcome";
+import { Company } from "./Company";
 import Link from "next/link";
 import { ReactNode, useState } from "react";
 import { Drawer, Icon, More, StateTag, Status, Table } from "./ui";
 import { usePoll } from "@/lib/usePoll";
 import { human, qty, signClass, usd, when, pct } from "@/lib/format";
-import { decisionStatus, eventType, exitReason, reason, strength, verificationStatus } from "@/lib/plain";
+import { eventType, exitReason, reason, strength, verificationStatus } from "@/lib/plain";
 
 const AGENT_NAMES: Record<string, string> = {
   RESEARCH_ANALYST: "Research analyst — what happened",
@@ -56,10 +58,10 @@ export function DecisionTrail({ id }: { id: string }) {
   const { data: d, error } = usePoll<any>(`/api/head/decision/${id}`, 30000);
   if (error && !d) return <div className="alert bad" role="alert">Could not load this decision ({error}).</div>;
   if (!d) return <div className="skeleton" style={{ marginTop: 16 }} />;
-  const final = d.proposals?.[d.proposals.length - 1];
+  const final = d.proposals?.find((v:any) => v.decision_id === d.opportunity.final_decision_id);
   const p = final?.payload || {};
-  const score = d.scores?.[d.scores.length - 1];
-  const st = decisionStatus(d.opportunity.workflow_state);
+  const score = d.scores?.find((v:any) => v.decision_id === final?.decision_id);
+  const st = outcome({...d.opportunity, proposed_action:final?.proposed_action, decision_rationale:p.decision_rationale});
   const ver = verificationStatus(d.event?.verification_state);
   const trade = d.trades?.[0];
   const ev = d.evaluations?.[0];
@@ -69,10 +71,11 @@ export function DecisionTrail({ id }: { id: string }) {
     <div>
       <section className="dsection">
         <div style={{ display: "flex", gap: 16, flexWrap: "wrap", alignItems: "center" }}>
-          <Status tone={st.tone}>{st.label}</Status>
+          <Company symbol={d.opportunity.ticker} /><Status tone={st.tone}>{st.label}</Status>
           {score && <span className="muted">Strength <strong className="num" style={{ color: "var(--ink)" }}>{Number(score.weighted_score).toFixed(1)}</strong> / 100 · {strength(score.weighted_score).label}</span>}
           {trade && <span className={signClass(trade.realized_pnl)}>Result {usd(trade.realized_pnl)} ({pct(trade.realized_return)})</span>}
         </div>
+        {!score && <p className="note" style={{marginTop:10}}>Only proposed buys that pass independent review and evidence checks receive a score.</p>}
         {(d.opportunity.rejection_codes || []).length > 0 && <p className="note" style={{ marginTop: 8 }}>Why it stopped: {d.opportunity.rejection_codes.map(reason).join("; ")}</p>}
       </section>
 
@@ -104,7 +107,7 @@ export function DecisionTrail({ id }: { id: string }) {
             { h: "Criterion", r: (r: any) => human(r[0]) },
             { h: "Score", r: (r: any) => <span className={r[1].missing ? "loss" : ""}>{Number(r[1].score).toFixed(0)}</span>, num: true },
             { h: "Basis", r: (r: any) => <span className="note">{r[1].basis}</span> }]} />
-          <p className="note">Rubric {score.rubric_version}. 85 or more is eligible for risk review; 70–84 is watched; below 70 is rejected.</p>
+          <p className="note">Rubric {score.rubric_version}. 85 or more is eligible for risk review; 55 to under 85 is monitored. Below 55 or missing mandatory data stops the trade.</p>
         </More>}
       </Section>
 

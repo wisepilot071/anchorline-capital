@@ -35,12 +35,13 @@ export function verificationStatus(state?: string | null): { label: string; tone
   }
 }
 
-/** Opportunity strength from the deterministic rubric (≥ 85 eligible, 70–84 monitor, < 70 reject). */
+/** Opportunity strength from the deterministic rubric (≥ 85 eligible, 55–84 monitor, < 55 reject). */
 export function strength(score?: string | number | null): { label: string; tone: Tone } {
   if (score === null || score === undefined || score === "") return { label: "Not scored", tone: "neutral" };
   const n = Number(score);
   if (n >= 85) return { label: "Strong", tone: "ok" };
   if (n >= 70) return { label: "Moderate", tone: "warn" };
+  if (n >= 55) return { label: "Low priority", tone: "neutral" };
   return { label: "Weak", tone: "neutral" };
 }
 
@@ -59,6 +60,11 @@ export function exitReason(r?: string | null): string {
 }
 
 const CODES: Record<string, string> = {
+  MARKET_DATA_INVALID: "The quote failed price validation. A valid quote is needed before analysis.",
+  NO_CREDIBLE_SOURCE: "No source met the reliability requirements.",
+  UNSUPPORTED_NUMERICAL_CLAIM: "The source did not support a reported figure.",
+  FACT_QUOTE_NOT_IN_SOURCE: "A quoted passage could not be found in the source.",
+  TICKER_VALIDATION_FAILED: "The stock listing could not be confirmed.",
   SCORE_MONITOR: "Promising, but below the trading threshold of 85",
   STOCK_EXPOSURE_LIMIT: "Would exceed the per-stock limit",
   CASH_WOULD_BE_NONPOSITIVE: "Would leave too little cash",

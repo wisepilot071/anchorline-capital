@@ -1,4 +1,5 @@
 "use client";
+import { Company } from "@/components/Company";
 import Shell from "@/components/Shell";
 import { Delta, ErrorNote, Loading, More, Panel, Status, Table } from "@/components/ui";
 import { usePoll } from "@/lib/usePoll";
@@ -20,7 +21,7 @@ export default function ExecutivePerformance() {
                 <div className="rows">
                   {d.recent_trades.map((t: any) => (
                     <div key={t.trade_id} className="row">
-                      <div><div className="row-title"><span className="ticker">{t.ticker}</span>Held {t.holding_sessions} session{t.holding_sessions === 1 ? "" : "s"}</div>
+                      <div><div className="row-title"><Company symbol={t.ticker} />Held {t.holding_sessions} session{t.holding_sessions === 1 ? "" : "s"}</div>
                         <div className="row-sub">Sold {when(t.exit_at, "ET")} · {exitReason(t.exit_reason)}</div></div>
                       <div className="row-end"><span className={`figure ${signClass(t.realized_pnl)}`}>{signedUsd(t.realized_pnl)}</span><span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Delta v={t.realized_return} digits={3} /></span></div>
                     </div>

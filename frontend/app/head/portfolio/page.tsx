@@ -1,4 +1,5 @@
 "use client";
+import { Company } from "@/components/Company";
 import Shell from "@/components/Shell";
 import { BarList, Delta, ErrorNote, Icon, Loading, More, Panel, StateTag, Status, TabPanel, Table, Tabs, useTab } from "@/components/ui";
 import { DrawdownChart, RealizedPnLChart } from "@/components/charts";
@@ -44,7 +45,7 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
             {d.holdings.map((h: any) => (
               <button key={h.position_id || h.ticker} className="row" onClick={() => h.opportunity_id && onInspect(h.opportunity_id, h.ticker)}>
                 <div>
-                  <div className="row-title"><span className="ticker">{h.ticker}</span>{qty(h.quantity)} shares · {usd(h.market_value)}</div>
+                  <div className="row-title"><Company symbol={h.ticker} />{qty(h.quantity)} shares · {usd(h.market_value)}</div>
                   <div className="row-sub">Bought at {usd(h.average_entry_price)} on {day(h.entry_session)} · must be sold by {when(h.exit_deadline_at, "ET")} · {equity ? ((Number(h.market_value) / equity) * 100).toFixed(1) : "—"}% of portfolio</div>
                 </div>
                 <div className="row-end"><span className={`figure ${signClass(h.unrealized_pnl)}`}>{signedUsd(h.unrealized_pnl)}</span><span className="note">{h.thesis_status === "THESIS_VALID" ? "reason still holds" : h.thesis_status ? human(h.thesis_status).toLowerCase() : "not yet realised"}{h.reconciliation_status && h.reconciliation_status !== "RECONCILED" ? ` · ${human(h.reconciliation_status).toLowerCase()}` : ""}</span></div>
@@ -55,7 +56,7 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
         <More summary="Broker orders and share lots">
           <div><h3>Orders</h3>
             <Table rows={d.orders} empty="No orders." cols={[
-              { h: "Created", r: (o: any) => when(o.created_at) }, { h: "Stock", r: (o: any) => o.ticker },
+              { h: "Created", r: (o: any) => when(o.created_at) }, { h: "Stock", r: (o: any) => <Company symbol={o.ticker} /> },
               { h: "Order", r: (o: any) => `${o.side === "BUY" ? "Buy" : "Sell"} · ${human(o.purpose)}` }, { h: "Shares", r: (o: any) => qty(o.quantity), num: true },
               { h: "Type", r: (o: any) => human(o.order_type) }, { h: "Status", r: (o: any) => <StateTag value={o.state} /> },
               { h: "Exit reason", r: (o: any) => (o.exit_reason ? exitReason(o.exit_reason) : "—") }]} /></div>
@@ -92,7 +93,7 @@ function History({ d, onInspect }: { d: any; onInspect: (id: string, t?: string)
             {trades.map((t: any) => (
               <button key={t.trade_id} className="row" onClick={() => map[t.position_id] && onInspect(map[t.position_id], t.ticker)}>
                 <div>
-                  <div className="row-title"><span className="ticker">{t.ticker}</span>{qty(t.quantity)} shares · {usd(t.avg_entry_price)} → {usd(t.avg_exit_price)}</div>
+                  <div className="row-title"><Company symbol={t.ticker} />{qty(t.quantity)} shares · {usd(t.avg_entry_price)} → {usd(t.avg_exit_price)}</div>
                   <div className="row-sub">Held {t.holding_sessions} session{t.holding_sessions === 1 ? "" : "s"} · sold {when(t.exit_at, "ET")} · {exitReason(t.exit_reason)}</div>
                 </div>
                 <div className="row-end"><span className={`figure ${signClass(t.realized_pnl)}`}>{signedUsd(t.realized_pnl)}</span><span style={{ display: "inline-flex", gap: 6, alignItems: "center" }}><Delta v={t.realized_return} digits={3} /></span></div>

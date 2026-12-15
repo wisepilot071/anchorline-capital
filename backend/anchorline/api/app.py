@@ -331,7 +331,16 @@ def create_app() -> FastAPI:
     @app.get("/api/head/pipeline")
     def pipeline(user: dict = Depends(HEAD), s: Session = Depends(get_db), limit: int = 200):
         opps = s.execute(select(Opportunity).order_by(Opportunity.updated_at.desc()).limit(max(1, min(limit, 500)))).scalars().all()
-        return {"opportunities": rows(opps, exclude=("enriched_snapshot",))}
+        ids = [o.final_decision_id for o in opps if o.final_decision_id]
+        decisions = {d.decision_id: d for d in s.scalars(select(DecisionProposal).where(
+            DecisionProposal.decision_id.in_(ids)))} if ids else {}
+        result = rows(opps, exclude=("enriched_snapshot",))
+        for item in result:
+            decision = decisions.get(item.get("final_decision_id"))
+            if decision:
+                item.update(proposed_action=decision.proposed_action,
+                            decision_rationale=(decision.payload or {}).get("decision_rationale"))
+        return {"opportunities": result}
 
     @app.get("/api/head/decision/{opportunity_id}")
     def decision(opportunity_id: str, user: dict = Depends(HEAD), s: Session = Depends(get_db)):
