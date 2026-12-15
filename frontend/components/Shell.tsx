@@ -11,7 +11,7 @@ import { EnvStatus, Icon } from "./ui";
 type Area = "head" | "executive" | "family";
 /** One navigation per stakeholder. Karthik: five destinations; Mr Anand and families: two each. */
 const NAV: Record<Area, [string, string, string][]> = {
-  head: [["/head", "Overview", "grid"], ["/head/intelligence", "Intelligence", "monitor"], ["/head/portfolio", "Portfolio", "bars"], ["/head/risk", "Risk & Controls", "wallet"], ["/head/system", "System", "history"]],
+  head: [["/head", "Overview", "grid"], ["/head/intelligence", "Intelligence", "monitor"], ["/head/portfolio", "Portfolio", "bars"], ["/head/risk", "Risk & Controls", "wallet"], ["/head/email", "Email", "mail"], ["/head/system", "System", "history"]],
   executive: [["/executive", "Overview", "grid"], ["/executive/performance", "Performance", "bars"]],
   family: [["/family", "My Portfolio", "grid"], ["/family/activity", "Investment Activity", "history"]],
 };

@@ -1,5 +1,5 @@
 import { getCache } from "@vercel/functions";
-import { createPublicKey, verify } from "node:crypto";
+import { createHash, createDecipheriv, createPublicKey, verify } from "node:crypto";
 import { gunzipSync } from "node:zlib";
 import { verificationKey } from "@/lib/verify-dashboard";
 
@@ -15,6 +15,28 @@ export async function POST(req: Request) {
     const {view} = await req.json();
     if (!Object.prototype.hasOwnProperty.call(views,view)) return reply({detail:"Unknown view"},400);
     return reply({role:views[view as keyof typeof views],username:view,token:"",family_id:view==="family"?"sample":null});
+  }
+  if(path(req)==="feedback"){
+    const {code,prefs}=await req.json();
+    if(typeof code!=="string" || !/^[a-f0-9]{64}$/.test(code)) return reply({},403);
+    const keyBytes=Buffer.from(code,"hex");
+    const digest=createHash("sha256").update(keyBytes).digest("hex");
+    const cache=getCache();
+    const raw=await cache.get("paper-v1");
+    if(typeof raw!=="string") return reply({},503);
+    const report=unpack(raw).pages["head/email"].reports.find((r:{digest:string})=>r.digest===digest);
+    if(!report) return reply({},403);
+    const box=Buffer.from(report.sealed,"base64");
+    const cipher=createDecipheriv("aes-256-gcm",keyBytes,box.subarray(0,12));
+    cipher.setAuthTag(box.subarray(-16));
+    const body=Buffer.concat([cipher.update(box.subarray(12,-16)),cipher.final()]).toString();
+    if(prefs){
+      const {tone,zone,order}=prefs;
+      if(!["warm","brief"].includes(tone)||!["summary","trades"].includes(order)||!["ET","IST"].includes(zone)) return reply({},400);
+      await cache.set("closing-format-v1",{tone,zone,order},{ttl:604800});
+      return reply({saved:true});
+    }
+    return reply({body,subject:report.subject,prefs:await cache.get("closing-format-v1")});
   }
   if(path(req)!=="publish") return reply({},404);
   const data=Buffer.from(await req.arrayBuffer());

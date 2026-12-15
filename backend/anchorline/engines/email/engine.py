@@ -389,6 +389,8 @@ class EmailCommandEngine:
         n = 0
         for rep in s.execute(select(EmailReport).where(EmailReport.delivery_status.in_(["RETRY_PENDING", "PENDING", "AWAITING_CREDENTIALS"]),
                                                        EmailReport.send_attempts < 8).with_for_update(skip_locked=True)).scalars().all():
+            if rep.report_type == "CLOSING":
+                continue  # only the closing worker may retry within the approved window
             if rep.report_type == "DAILY" and rep.report_date:
                 from anchorline.scheduler.calendar import session_on
                 session = session_on(s, rep.report_date)

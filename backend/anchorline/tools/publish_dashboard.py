@@ -33,6 +33,20 @@ def audit_summary(entries):
     return [{k: e.get(k) for k in fields} for e in entries]
 
 
+def report_card(r, fields):
+    import hashlib
+    import os
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    card = {k:r.get(k) for k in fields}
+    body = r.get("body") or ""
+    if r["report_type"]=="CLOSING" and r["delivery_status"]=="SENT" and "#review=" in body:
+        key = bytes.fromhex(body.rsplit("#review=",1)[1].strip())
+        iv = os.urandom(12)
+        box = AESGCM(key).encrypt(iv,body.encode(),None)
+        card.update(digest=hashlib.sha256(key).hexdigest(),sealed=base64.b64encode(iv+box).decode())
+    return card
+
+
 def snapshot():
     pages = {}
     with httpx.Client(base_url="http://127.0.0.1:8100/api/", timeout=20, trust_env=False) as c:
@@ -72,7 +86,7 @@ def snapshot():
         fields = ("report_id", "report_type", "report_date", "delivery_status", "generated_at",
                   "narrative_source", "send_attempts", "subject")
         pages["head/email"] = dict(messages=[], commands=[], policy_changes=[], reports=[
-            {k: r.get(k) for k in fields} for r in reports if r["report_type"] in {"DAILY", "STATUS"}])
+            report_card(r,fields) for r in reports if r["report_type"] in {"DAILY", "STATUS", "CLOSING"}])
         pages["families"] = get("families")
         for index, record in enumerate(pages["families"]["families"], 1):
             record.update(family_id=f"example-{index}", display_name=f"Family {index:02d}")

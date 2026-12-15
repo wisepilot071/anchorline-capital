@@ -84,6 +84,14 @@ def stage_exits(ctx, s: Session, payload: dict | None = None):
 
 def stage_email(ctx, s: Session, payload: dict | None = None):
     from anchorline.engines.email.engine import EmailCommandEngine
+    if ctx.mode == "PAPER":
+        from anchorline.engines.reporting.closing import check_close
+        try:
+            check_close(s, ctx)
+        except Exception:
+            s.rollback()
+            EmailCommandEngine(ctx).run(s)
+            raise
     return EmailCommandEngine(ctx).run(s)
 
 
