@@ -47,6 +47,8 @@ export function strength(score?: string | number | null): { label: string; tone:
 
 export function exitReason(r?: string | null): string {
   switch (r) {
+    case "TAKE_PROFIT_10_PERCENT": return "Reached the 10% profit target";
+    case "STOP_LOSS_10_PERCENT": return "Reached the 10% loss trigger";
     case "MANDATORY_HOLDING_DEADLINE": return "Reached the 3-session holding limit";
     case "VERIFIED_THESIS_INVALIDATION": case "THESIS_INVALIDATED": return "The original news reason no longer held";
     case "AUTHORIZED_CLOSURE_INSTRUCTION": return "Closed on an authorised email instruction";

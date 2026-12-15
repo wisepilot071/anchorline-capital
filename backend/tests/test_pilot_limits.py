@@ -32,3 +32,21 @@ def test_loss_boundary_and_single_exit(sim):
     assert order.exit_reason == "STOP_LOSS_10_PERCENT" and order.quantity == p.quantity_open
     sim.run("exits", "fills")
     assert not sim.ctx.broker.list_positions()
+
+
+def test_paper_profit_target(sim, monkeypatch):
+    from types import SimpleNamespace
+    p = open_position(sim)
+    engine = ExitEngine(sim.ctx)
+    monkeypatch.setattr(engine, "ctx", SimpleNamespace(mode="PAPER", now=sim.ctx.now,
+                        broker=sim.ctx.broker, settings=sim.ctx.settings))
+    threshold = p.average_entry_price * Decimal("1.10")
+    sim.ctx.broker.market.prices[p.ticker] = threshold - Decimal("0.01")
+    assert not engine.mandatory_scan(sim.s)
+    sim.ctx.broker.market.prices[p.ticker] = threshold
+    engine.mandatory_scan(sim.s)
+    engine.mandatory_scan(sim.s)
+    order = sim.s.scalars(select(OrderIntent).where(OrderIntent.side == "sell")).one()
+    assert order.exit_reason == "TAKE_PROFIT_10_PERCENT" and order.quantity == p.quantity_open
+    sim.run("exits", "fills")
+    assert not sim.ctx.broker.list_positions()

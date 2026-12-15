@@ -33,6 +33,7 @@ from anchorline.scheduler.calendar import holding_deadline, session_on
 from anchorline.schemas.contracts import ThesisCheck
 
 STOP_LOSS_FRACTION = Decimal("0.10")
+TAKE_PROFIT_FRACTION = Decimal("0.10")
 PRIORITY = {"SAFETY_REMEDIATION": 1, "HOLDING_DEADLINE": 2, "POLICY_EXIT": 3, "PILOT_FINAL_CLOSE": 4,
             "THESIS_INVALIDATED": 5, "DISCRETIONARY": 6}
 LIVE = ("OPEN", "PARTIALLY_OPEN", "PARTIALLY_CLOSED", "EXIT_REQUIRED", "PENDING_EXIT", "RECONCILIATION_REQUIRED")
@@ -139,6 +140,12 @@ class ExitEngine:
                 p.latest_price, p.latest_price_at = mark, now
                 it = self.exe.create_exit(s, p, "STOP_LOSS_10_PERCENT", PRIORITY["SAFETY_REMEDIATION"])
                 actions.append({"position": p.position_id, "reason": "STOP_LOSS_10_PERCENT",
+                                "intent": it and it.order_intent_id})
+                continue
+            elif self.ctx.mode == "PAPER" and mark >= p.average_entry_price * (1 + TAKE_PROFIT_FRACTION):
+                p.latest_price, p.latest_price_at = mark, now
+                it = self.exe.create_exit(s, p, "TAKE_PROFIT_10_PERCENT", PRIORITY["POLICY_EXIT"])
+                actions.append({"position": p.position_id, "reason": "TAKE_PROFIT_10_PERCENT",
                                 "intent": it and it.order_intent_id})
                 continue
             # (1) permanent safety remediation: exposure above active limit
