@@ -41,7 +41,7 @@ def main():
     try:
         while True:
             for name, args in services.items():
-                if name == "pilot" and not cfg.PILOT_START_DATE <= utcnow().astimezone(NY).date() <= cfg.PILOT_END_DATE:
+                if name == "pilot" and not cfg.PILOT_START_DATE <= utcnow().astimezone(NY).date() <= cfg.trading_end:
                     continue
                 if name in processes and processes[name].poll() is None:
                     continue

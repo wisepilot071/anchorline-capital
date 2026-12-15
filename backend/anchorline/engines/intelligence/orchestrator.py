@@ -72,6 +72,13 @@ class IntelligenceEngine:
         for cycle in range(0, MAX_REVISION_CYCLES + 1):
             dec_in = {"event": snap, **analyses, "learning_context": snap.get("learning_context", {}),
                       "critic_feedback": critic_feedback}
+            if self.ctx.mode == "PAPER":
+                dec_in["execution_policy"] = {
+                    "sessions": 1, "stop_loss_pct": 10, "take_profit_pct": 10,
+                    "last_entry_minutes_before_close": max(15, self.ctx.settings.EXIT_BUFFER_MINUTES),
+                    "begin_exit_minutes_before_close": self.ctx.settings.EXIT_BUFFER_MINUTES,
+                    "max_spread_bps": self.ctx.settings.MAX_SPREAD_BPS,
+                    "entry_limit": "at most 0.5% above current ask", "max_usd": 10000}
             decision = self._agent(s, opp, "decision", DecisionProposalModel, dec_in, "DECISION_AGENT")
             if decision.output is None:
                 return self._incomplete(s, opp, "DECISION_AGENT", decision.errors)
@@ -139,7 +146,8 @@ class IntelligenceEngine:
         provider = self.ctx.llm_secondary if independent else self.ctx.llm_primary
         payload = {"decision": dec.payload, "event_ticker": snap["ticker"], "known_evidence_ids": snap["evidence_ids"],
                    "evidence": snap["evidence"], "verified_facts": snap["verified_facts"],
-                   "market_snapshot": snap["market_snapshot"], "missing_data": snap["missing_data"],
+                   "market_snapshot": snap["market_snapshot"], "market_context": snap["market_context"],
+                   "liquidity_context": snap["liquidity_context"], "missing_data": snap["missing_data"],
                    "event_timestamp_note": "evidence published_at values are in the evidence list"}
         res = run_llm_task(s, self.ctx, task="critic", schema=CriticReviewModel, payload=payload,
                            opportunity_id=opp.opportunity_id, input_version=opp.snapshot_version, provider=provider,

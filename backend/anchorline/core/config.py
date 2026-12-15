@@ -82,6 +82,12 @@ class Settings(BaseSettings):
     AUTHORIZED_EMAIL_SENDER: str = PERMANENT.authorized_sender
     DAILY_REPORT_RECIPIENT: str = PERMANENT.report_recipient
 
+    RECURRING_PAPER_SESSIONS: bool = False
+
+    @property
+    def trading_end(self) -> date:
+        return date.max if self.RUN_MODE == "PAPER" and self.RECURRING_PAPER_SESSIONS else self.PILOT_END_DATE
+
     PILOT_START_DATE: date = date(2026, 12, 14)
     PILOT_END_DATE: date = date(2026, 12, 18)
 

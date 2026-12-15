@@ -27,7 +27,7 @@ def main():
         raise SystemExit()
     signal.signal(signal.SIGTERM, stop)
     try:
-        while cfg.PILOT_START_DATE <= utcnow().astimezone(NY).date() <= cfg.PILOT_END_DATE:
+        while cfg.PILOT_START_DATE <= utcnow().astimezone(NY).date() <= cfg.trading_end:
             for name, queues in services.items():
                 if name in children and children[name].poll() is None:
                     continue

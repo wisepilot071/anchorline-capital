@@ -82,12 +82,25 @@ class EnrichmentEngine:
 
     def _history(self, s: Session, ticker: str, today) -> dict:
         start = today - timedelta(days=45)
-        bars = self.ctx.market_data.daily_bars(ticker, start, today - timedelta(days=1))  # strictly before today
-        feed = getattr(self.ctx.market_data, "feed", "simulated")
+        md = self.ctx.market_data
+        if self.ctx.mode == "PAPER" and getattr(md, "feed", None) == "iex":
+            # Historical SIP captures market-wide volume. Live prices remain on IEX.
+            from copy import copy
+            md = copy(md)
+            md.feed = "sip"
+        try:
+            bars = md.daily_bars(ticker, start, today - timedelta(days=1))
+        except Exception:
+            if md is self.ctx.market_data:
+                raise
+            md = self.ctx.market_data
+            bars = md.daily_bars(ticker, start, today - timedelta(days=1))
+        feed = getattr(md, "feed", "simulated")
+        existing = set(s.scalars(select(HistoricalBar.bar_date).where(
+            HistoricalBar.ticker == ticker, HistoricalBar.feed == feed, HistoricalBar.bar_date >= start)))
         for b in bars:
-            if not s.execute(select(HistoricalBar.bar_id).where(HistoricalBar.ticker == ticker,
-                                                                HistoricalBar.bar_date == b.day,
-                                                                HistoricalBar.feed == feed)).first():
+            if b.day not in existing:
+                existing.add(b.day)
                 s.add(HistoricalBar(ticker=ticker, bar_date=b.day, open=b.open, high=b.high, low=b.low,
                                     close=b.close, volume=b.volume, feed=feed))
         bars = [b for b in bars if b.day < today][-21:]
@@ -95,7 +108,7 @@ class EnrichmentEngine:
             return {"available": False, "bars": len(bars)}
         closes = [float(b.close) for b in bars]
         rets = [closes[i] / closes[i - 1] - 1 for i in range(1, len(closes))]
-        return {"available": True, "bars": len(bars), "last_close_date": bars[-1].day.isoformat(),
+        return {"available": True, "bars": len(bars), "feed": feed, "previous_close": bars[-1].close, "last_close_date": bars[-1].day.isoformat(),
                 "avg_daily_volume_20d": int(sum(b.volume for b in bars[-20:]) / min(20, len(bars))),
                 "volatility_20d_pct": round(statistics.pstdev(rets) * 100, 3),
                 "return_5d_pct": round((closes[-1] / closes[-6] - 1) * 100, 3)}
@@ -139,10 +152,7 @@ class EnrichmentEngine:
             record_usage(s, provider=self.ctx.market_data.name, mode=self.ctx.mode, category="market_data", request_type="quote")
             checks = validate_quote(q, now, self.ctx.settings.MAX_QUOTE_AGE_SECONDS, mstate)
             hist = self._history(s, ev.ticker, today)
-            prev_close = None
-            if hist.get("available"):
-                prev_close = s.execute(select(HistoricalBar.close).where(HistoricalBar.ticker == ev.ticker)
-                                       .order_by(HistoricalBar.bar_date.desc()).limit(1)).scalar()
+            prev_close = hist.get("previous_close")
             px = q.last or ((q.bid + q.ask) / 2 if q.bid and q.ask else None)
             chg = round((px / prev_close - 1) * 100, 3) if px and prev_close else None
             spread_bps = round((q.ask - q.bid) / ((q.ask + q.bid) / 2) * 10000, 2) if q.bid and q.ask else None
@@ -182,8 +192,7 @@ class EnrichmentEngine:
         try:
             bq = self.ctx.market_data.latest_quote(bench)
             bh = self._history(s, bench, today)
-            bprev = s.execute(select(HistoricalBar.close).where(HistoricalBar.ticker == bench)
-                              .order_by(HistoricalBar.bar_date.desc()).limit(1)).scalar()
+            bprev = bh.get("previous_close")
             bpx = bq.last
             mctx["benchmark_change_pct"] = round((bpx / bprev - 1) * 100, 3) if bpx and bprev else None
             mctx["benchmark_return_5d_pct"] = bh.get("return_5d_pct")
@@ -193,6 +202,15 @@ class EnrichmentEngine:
         except Exception as exc:  # noqa: BLE001
             mctx["error"] = str(exc)[:200]
             missing.append("benchmark_context")
+        if self.ctx.mode == "PAPER" and mstate == "OPEN":
+            from anchorline.scheduler.calendar import session_on
+            try:
+                tape = self.ctx.market_data.session_tape(ev.ticker, session_on(s, today).open_utc, now)
+                mctx.update(tape)
+                if not tape:
+                    missing.append("session_vwap")
+            except Exception:
+                missing.append("session_vwap")
         s_ = self.ctx.settings
         adv = hist.get("avg_daily_volume_20d")
         spread = quote_dict.get("spread_bps")
@@ -283,6 +301,19 @@ class EnrichmentEngine:
                        Opportunity.updated_at < opened, FinancialEvent.verification_state == "VERIFIED",
                        FinancialEvent.event_timestamp >= now - timedelta(hours=self.ctx.settings.NEWS_FRESHNESS_HOURS))
                 .order_by(Opportunity.updated_at).limit(20)).scalars().all()
+            if self.ctx.mode == "PAPER" and not pending:
+                from anchorline.database.models import DecisionProposal, Position
+                # Revisit a bounded number of watches with new prices, never override a skip.
+                pending = s.scalars(select(Opportunity)
+                    .join(DecisionProposal, DecisionProposal.decision_id == Opportunity.final_decision_id)
+                    .join(FinancialEvent, FinancialEvent.event_id == Opportunity.event_id)
+                    .where(DecisionProposal.proposed_action == "MONITOR",
+                           Opportunity.workflow_state == "OPPORTUNITY_MONITORING",
+                           Opportunity.updated_at <= now - timedelta(minutes=30),
+                           Opportunity.ticker.not_in(select(Position.ticker).where(Position.status != "CLOSED")),
+                           FinancialEvent.verification_state == "VERIFIED",
+                           FinancialEvent.event_timestamp >= now - timedelta(hours=self.ctx.settings.NEWS_FRESHNESS_HOURS))
+                    .order_by(Opportunity.updated_at).limit(2)).all()
             for old in pending:
                 if old.workflow_state == "ENRICHMENT_FAILED" and not set(old.rejection_codes or []) <= {
                         "MARKET_DATA_INVALID", "MARKET_DATA_UNAVAILABLE"}:

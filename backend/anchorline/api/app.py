@@ -346,7 +346,9 @@ def create_app() -> FastAPI:
         market = {"as_of": now.isoformat(), "review": [], "approved": [], "submitted": []}
         if session:
             market.update(opens=session.open_utc.isoformat(), closes=session.close_utc.isoformat())
-            if settings.PILOT_START_DATE <= session.day <= settings.PILOT_END_DATE:
+            if settings.RECURRING_PAPER_SESSIONS and settings.RUN_MODE == "PAPER":
+                market["exit_at"] = (session.close_utc - timedelta(minutes=settings.EXIT_BUFFER_MINUTES)).isoformat()
+            if settings.PILOT_START_DATE <= session.day <= settings.trading_end:
                 cutoff = max(now, session.open_utc) - timedelta(hours=settings.NEWS_FRESHNESS_HOURS)
                 pending = s.execute(select(Opportunity.ticker, Opportunity.opportunity_id,
                     Opportunity.workflow_state, Opportunity.rejection_codes)

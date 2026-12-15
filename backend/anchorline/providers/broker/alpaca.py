@@ -195,6 +195,18 @@ class AlpacaMarketData(MarketDataProvider):
             if not token:
                 return bars
 
+    def session_tape(self, ticker, opened, now):
+        rows = self._request("GET", f"{self.base}/v2/stocks/{ticker}/bars", headers=self._auth.headers,
+            params={"feed": self.feed, "timeframe": "1Min", "start": opened.isoformat(),
+                    "end": now.replace(second=0, microsecond=0).isoformat(), "limit": 500}).json().get("bars") or []
+        rows = [r for r in rows if r.get("vw") and r.get("v", 0) > 0 and opened <= _ts(r["t"]) < now.replace(second=0, microsecond=0)]
+        if not rows:
+            return {}
+        volume = sum(r["v"] for r in rows)
+        return {"session_vwap": str(sum(D(r["vw"]) * r["v"] for r in rows) / volume),
+                "session_volume": volume, "feed": self.feed, "last_bar": rows[-1]["t"],
+                "recent_closes": [r["c"] for r in rows[-5:]]}
+
     def daily_bars(self, ticker: str, start: date, end: date) -> list[Bar]:
         return self._bars(ticker, "1Day", start.isoformat(), end.isoformat())
 

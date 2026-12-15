@@ -119,9 +119,10 @@ class ExitEngine:
             equity = None
         limit = exposure_limit_fraction(vals)
         today = now.astimezone(NY).date()
-        pilot_end = self.ctx.settings.PILOT_END_DATE
+        pilot_end = self.ctx.settings.trading_end
         sess_today = session_on(s, today)
-        flatten = (int(vals["max_holding_sessions"]) == 1 and sess_today is not None
+        flatten = ((int(vals["max_holding_sessions"]) == 1 or self.ctx.settings.RECURRING_PAPER_SESSIONS)
+                   and sess_today is not None
                    and now >= sess_today.close_utc - timedelta(minutes=self.ctx.settings.EXIT_BUFFER_MINUTES))
         if flatten:
             # Cancel remaining buys before closing filled quantities. Repeat on every scan.
@@ -296,9 +297,38 @@ class ExitEngine:
         s.commit()
         return out
 
+    def check_flat(self, s: Session) -> None:
+        now = self.ctx.now()
+        session = session_on(s, now.astimezone(NY).date())
+        if not session or now < session.close_utc - timedelta(minutes=5):
+            return
+        reason = "intraday_close_unconfirmed"
+        try:
+            positions = [p.ticker for p in self.ctx.broker.list_positions() if p.qty]
+            orders = self.ctx.broker.list_open_orders()
+            problem = f"Remaining positions {positions}, open orders {len(orders)}" if positions or orders else None
+        except Exception:
+            problem = "Broker could not verify a flat account"
+        if problem:
+            raise_incident(s, severity="CRITICAL", component=self.component, dedupe_key=reason, description=problem)
+            enter_safe_mode(s, reason, problem)
+        else:
+            resolve_incident(s, reason, "Broker confirmed no open orders or positions")
+            clear_safe_mode_reason(s, reason)
+        s.commit()
+
     def run(self, s: Session) -> dict:
-        m = self.monitor(s)
+        now = self.ctx.now()
+        session = session_on(s, now.astimezone(NY).date())
+        closing = (self.ctx.mode == "PAPER" and session and
+                   now >= session.close_utc - timedelta(minutes=self.ctx.settings.EXIT_BUFFER_MINUTES))
+        # A slow market-data feed must not delay time-based sells.
+        m = None if closing else self.monitor(s)
         actions = self.mandatory_scan(s)
         submitted = self.submit_exits(s)
         self.exe.sync_orders(s)
+        if self.ctx.mode == "PAPER":
+            self.check_flat(s)
+        if m is None:
+            m = {"positions": len(s.scalars(select(Position).where(Position.status.in_(LIVE))).all()), "stale": []}
         return {"monitor": m, "actions": actions, "submitted": submitted}

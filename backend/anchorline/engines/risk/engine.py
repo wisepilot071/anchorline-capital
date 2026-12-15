@@ -7,7 +7,7 @@ market state, safe mode). All monetary arithmetic uses Decimal.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import datetime, timedelta
 from decimal import ROUND_DOWN, Decimal
 from urllib.parse import urlparse
 
@@ -93,14 +93,14 @@ class RiskEngine:
                and dec.proposed_action in PERMANENT.allowed_actions, "ACTION_NOT_ALLOWED", dec.proposed_action)
         mstate = market_state(s, now)
         sess = current_or_next_session(s, now)
-        buffer = timedelta(minutes=self.ctx.settings.EXIT_BUFFER_MINUTES)
+        buffer = timedelta(minutes=max(self.ctx.settings.EXIT_BUFFER_MINUTES, 15 if self.ctx.mode == "PAPER" else 0))
         _check(res, "trading_session_eligible", mstate == "OPEN" and sess is not None and now < sess.close_utc - buffer,
                "OUTSIDE_ENTRY_WINDOW", mstate)
         hold = int(dec.payload.get("proposed_holding_period_sessions", 99))
         max_hold = min(int(vals["max_holding_sessions"]), PERMANENT.max_holding_trading_sessions)
         _check(res, "holding_period_permitted", hold <= max_hold, "HOLDING_PERIOD_EXCEEDS_POLICY", hold)
         dl = holding_deadline(s, now, min(hold, max_hold) if hold >= 1 else max_hold, self.ctx.settings.EXIT_BUFFER_MINUTES)
-        pilot_end = self.ctx.settings.PILOT_END_DATE
+        pilot_end = self.ctx.settings.trading_end
         today = now.astimezone(NY).date()
         _check(res, "within_pilot_window", self.ctx.settings.PILOT_START_DATE <= today <= pilot_end,
                "OUTSIDE_PILOT_WINDOW", today.isoformat())
@@ -196,6 +196,9 @@ class RiskEngine:
         if q.ask is not None and q.bid is not None and q.bid > 0:
             spread = (q.ask - q.bid) / ((q.ask + q.bid) / 2) * 10000
             _check(res, "spread_acceptable", spread <= self.ctx.settings.MAX_SPREAD_BPS, "SPREAD_TOO_WIDE", spread)
+        if self.ctx.mode == "PAPER":
+            _check(res, "two_sided_realtime", bool(q.realtime and q.bid and q.ask and q.bid > 0 and q.ask >= q.bid),
+                   "REALTIME_QUOTE_REQUIRED")
         return q.ask
 
     def evaluate_entry(self, s: Session, opp: Opportunity, dec: DecisionProposal, stage: str = "PRE_TRADE",
@@ -208,6 +211,23 @@ class RiskEngine:
         state = self._account_state(s, res)
         ask = self._fresh_quote(s, res, opp.ticker)
         if state is not None and ask is not None:
+            if self.ctx.mode == "PAPER":
+                context = self._opp_snapshot.get("market_context", {})
+                snapshot = self._opp_snapshot.get("market_snapshot", {})
+                last = D(snapshot.get("last") or 0)
+                vwap = D(context.get("session_vwap") or 0)
+                try:
+                    bar_age = self.ctx.now() - ensure_utc(datetime.fromisoformat(context["last_bar"]))
+                    recent = timedelta(0) <= bar_age <= timedelta(minutes=5)
+                except (KeyError, TypeError, ValueError):
+                    recent = False
+                _check(res, "recent_intraday_bar", recent, "STALE_INTRADAY_BAR")
+                _check(res, "relative_strength", D(context.get("company_specific_move_pct") or 0) > 0,
+                       "RELATIVE_STRENGTH_UNCONFIRMED")
+                _check(res, "vwap_confirmation", 0 < vwap < min(ask, last), "VWAP_UNCONFIRMED")
+                _check(res, "entry_not_extended", ask <= last * (1 + LIMIT_SLIPPAGE), "PRICE_MOVED")
+                _check(res, "liquid_setup", bool(self._opp_snapshot.get("liquidity_context", {}).get("adequate")),
+                       "LIQUIDITY_UNCONFIRMED")
             self._size(s, res, opp.ticker, state, pv, ask, exclude_intent_id)
             if exclude_intent_id and not res.codes:
                 intent = s.get(OrderIntent, exclude_intent_id)

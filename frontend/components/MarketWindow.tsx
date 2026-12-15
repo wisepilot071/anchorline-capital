@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Company } from "./Company";
 
 type Market = {
-  as_of: string; opens?: string; closes?: string;
+  as_of: string; opens?: string; closes?: string; exit_at?: string;
   review: {symbol:string; id:string; retry:boolean}[];
   approved: string[]; submitted: string[];
 };
@@ -30,6 +30,8 @@ export function MarketWindow({market:m, inspect}: {market?:Market; inspect:(id:s
       <strong>{seconds<=0 ? "Session ended" : <>US market {active?"closes":"opens"} in <time>{clock}</time></>}</strong>
       <div>{stamp(target,"Asia/Kolkata")} IST</div>
       <div>{stamp(target,"America/New_York")} ET</div>
+      {seconds>0 && m.exit_at && <div>Exit orders · {stamp(Date.parse(m.exit_at),"Asia/Kolkata")} IST</div>}
+      {seconds>0 && m.exit_at && <div>Flat account check · {stamp(close-300000,"Asia/Kolkata")} IST</div>}
     </div>
     <div>
       {old ? <strong>Waiting for updated order and watchlist data</strong> : <>
