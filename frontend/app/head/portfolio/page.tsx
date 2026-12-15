@@ -39,7 +39,7 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
   const equity = Number(d.summary.equity || 0);
   return (
     <div className="stack">
-      <Panel title="Open positions" hint={`${d.holdings.length} open · positions are sold by the end of their third trading session`}>
+      <Panel title="Open positions" hint={`${d.holdings.length} open · exit times follow the active holding limit and exchange calendar`}>
         {d.holdings.length === 0 ? <div className="empty">No open positions — the portfolio is fully in cash.</div> : (
           <div className="rows">
             {d.holdings.map((h: any) => (

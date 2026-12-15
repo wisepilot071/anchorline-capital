@@ -28,7 +28,7 @@ export default function FamilyActivity() {
             )}
           </Panel>
           <More summary="How investments are chosen">
-            <p className="small">The system reads financial news, buys only when a story is confirmed by trusted independent sources, and never puts more than a tenth of the portfolio into one company. Every investment is sold within three trading days. The figure shown is your family's one-fourteenth share of each result.</p>
+            <p className="small">The system reads financial news, buys only when a story is confirmed by trusted independent sources, and never puts more than a tenth of the portfolio into one company. The current policy schedules exits before the market closes each day. The figure shown is your family's one-fourteenth share of each result.</p>
           </More>
         </div>
       )}

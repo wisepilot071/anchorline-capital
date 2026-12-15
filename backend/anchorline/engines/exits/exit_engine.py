@@ -121,9 +121,16 @@ class ExitEngine:
         today = now.astimezone(NY).date()
         pilot_end = self.ctx.settings.PILOT_END_DATE
         sess_today = session_on(s, today)
+        flatten = (int(vals["max_holding_sessions"]) == 1 and sess_today is not None
+                   and now >= sess_today.close_utc - timedelta(minutes=self.ctx.settings.EXIT_BUFFER_MINUTES))
+        if flatten:
+            # Cancel remaining buys before closing filled quantities. Repeat on every scan.
+            if self.exe.cancel_open_entry_orders(s, "INTRADAY_CUTOFF"):
+                self.exe.sync_orders(s)
+                self.exe.sync_fills(s)
         positions = s.scalars(select(Position).where(Position.status.in_(LIVE))).all()
         marks = {}
-        if positions:
+        if positions and not flatten:
             try:
                 marks = {b.ticker: b.current_price for b in self.ctx.broker.list_positions() if b.qty > 0}
             except Exception:
@@ -132,6 +139,11 @@ class ExitEngine:
         missing = []
         for p in positions:
             if p.quantity_open <= 0:
+                continue
+            if flatten:
+                it = self.exe.create_exit(s, p, "MANDATORY_HOLDING_DEADLINE", PRIORITY["HOLDING_DEADLINE"])
+                actions.append({"position": p.position_id, "reason": "HOLDING_DEADLINE",
+                                "intent": it and it.order_intent_id})
                 continue
             mark = marks.get(p.ticker)
             if not mark or mark <= 0 or not p.average_entry_price or p.average_entry_price <= 0:

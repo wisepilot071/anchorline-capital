@@ -1,3 +1,4 @@
+import pytest
 from decimal import Decimal
 from sqlalchemy import select
 from anchorline.database.models import OrderIntent
@@ -49,4 +50,33 @@ def test_paper_profit_target(sim, monkeypatch):
     order = sim.s.scalars(select(OrderIntent).where(OrderIntent.side == "sell")).one()
     assert order.exit_reason == "TAKE_PROFIT_10_PERCENT" and order.quantity == p.quantity_open
     sim.run("exits", "fills")
+    assert not sim.ctx.broker.list_positions()
+
+
+@pytest.mark.parametrize("factor", ["1.02", "0.98", "1.00"])
+def test_same_day_exit_winner_and_loser(sim, factor):
+    from anchorline.domain.policy import apply_policy_change
+    a = open_position(sim)
+    sim.ctx.broker.market.set_price(a.ticker, a.average_entry_price * Decimal(factor))
+    apply_policy_change(sim.s, {"max_holding_sessions": 1})
+    sim.s.commit()
+    sim.at(2026, 12, 14, 20, 29)
+    sim.run("exits")
+    assert len(sim.ctx.broker.list_positions()) == 1
+    sim.at(2026, 12, 14, 20, 30)
+    sim.run("exits", "fills")
+    assert not sim.ctx.broker.list_positions()
+    assert a.exit_reason == "MANDATORY_HOLDING_DEADLINE"
+
+
+def test_pending_entry_canceled_at_cutoff(sim):
+    from anchorline.domain.policy import apply_policy_change
+    sim.ctx.broker.auto_fill = False
+    open_position(sim)
+    assert sim.ctx.broker.list_open_orders()
+    apply_policy_change(sim.s, {"max_holding_sessions": 1})
+    sim.s.commit()
+    sim.at(2026, 12, 14, 20, 30)
+    sim.run("exits", "fills")
+    assert not sim.ctx.broker.list_open_orders()
     assert not sim.ctx.broker.list_positions()

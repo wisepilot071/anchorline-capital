@@ -29,7 +29,7 @@ export default function FamilyPortfolio() {
               ...(a.holdings_share || []).map((h: any) => ({ label: h.ticker, value: Number(h.market_value_share || 0) })),
               { label: "Cash", value: Math.max(0, Number(a.current_value) - (a.holdings_share || []).reduce((x: number, h: any) => x + Number(h.market_value_share || 0), 0)), cash: true },
             ]} />
-            {(a.holdings_share || []).length === 0 && <p className="note" style={{ marginTop: 14 }}>Your share is fully in cash right now. Every investment is sold within three trading days.</p>}
+            {(a.holdings_share || []).length === 0 && <p className="note" style={{ marginTop: 14 }}>Your share is fully in cash right now. The current policy schedules exits before the market closes each day.</p>}
             <p style={{ marginTop: 14 }}><Link href="/family/activity">See what was bought and sold →</Link></p>
           </Panel>
         </div>
