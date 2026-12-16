@@ -25,6 +25,7 @@ from anchorline.database.models import (
 from anchorline.domain.policy import get_active_policy
 from anchorline.engines.reliability.ops import daily_cost, get_meta, safe_mode, set_meta
 from anchorline.engines.reporting import metrics as M
+from .paper_format import SIGN_OFF, greeting, summary_text, usd, without_links
 
 SECTIONS = [
     "1. Executive summary", "2. Portfolio value, cash and P&L", "3. Positions opened", "4. Positions closed",
@@ -271,16 +272,15 @@ class ReportingEngine:
     # ------------------------------------------------------------ generate + send
     def paper_message(self, data, day, prefs=None):
         prefs = prefs or {}
-        def money(value):
-            return f"${Decimal(value):,.2f}" if value is not None else "unavailable"
-
         summary = data["summary"]
         opened, closed = data["opened"], data["closed"]
         activity = f"{len(opened)} opened, {len(closed)} closed" if opened or closed else "No trades"
-        subject = f"{day:%d %b} | {activity} | {money(summary['equity'])} paper portfolio"
-        lines = ["Hi Karthik,", "",
-                 f"The paper portfolio is worth {money(summary['equity'])}, including {money(summary['cash'])} in cash. "
-                 f"Change since the start: {money(summary['total_pnl'])}."]
+        subject = f"{day:%d %b} | {activity} | {usd(summary['equity'])} paper portfolio"
+        results = [Decimal(row["pnl"]) for row in closed]
+        gains = sum((x for x in results if x > 0), Decimal(0))
+        losses = sum((x for x in results if x < 0), Decimal(0))
+        overview = summary_text(prefs, gains, losses, summary["equity"], summary["cash"])
+        lines = []
         if not opened and not closed:
             if data["safe_mode"].get("active"):
                 reason = "New entries are paused while a safety check is unresolved."
@@ -299,26 +299,20 @@ class ReportingEngine:
             lines.extend(["", "We made no trades during this reporting period. " + reason])
         for row in opened + closed:
             if "avg_price" in row:
-                text = f"We bought {row['quantity']} shares of {row['ticker']} at {money(row['avg_price'])}. " + str(row["reason"] or row["event"])
+                text = f"We bought {row['quantity']} shares of {row['ticker']} at {usd(row['avg_price'])}. " + without_links(row["reason"] or row["event"])
             else:
-                text = (f"We sold {row['ticker']} at {money(row['exit_price'])} after {row['holding_sessions']} trading session(s). "
-                        f"Result: {money(row['pnl'])}. Reason: {row['exit_reason'].replace('_', ' ').lower()}.")
+                text = (f"We sold {row['ticker']} at {usd(row['exit_price'])} after {row['holding_sessions']} trading session(s). "
+                        f"Result: {usd(row['pnl'])}. Reason: {row['exit_reason'].replace('_', ' ').lower()}.")
             lines.extend(["", text])
-            for link in row["evidence_links"][:2]:
-                if link["url"].startswith("https://"):
-                    lines.append(link["url"])
         if data["holdings"]:
             lines.extend(["", "Still open: " + ", ".join(h["ticker"] for h in data["holdings"]) + "."])
         if data["pending_exit_orders"]:
             lines.append(f"Exit orders awaiting confirmation: {data['pending_exit_orders']}.")
         stats = summary["trade_stats"]
-        lines.extend(["", f"We have closed {stats['completed_trades']} of the {stats['target']} trades needed for the review.",
-                      "", "Regards,", "Anchorline Capital"])
-        if prefs.get("tone") == "brief":
-            lines[2] = f"Paper value {money(summary['equity'])} · Cash {money(summary['cash'])} · Change {money(summary['total_pnl'])}"
-        if prefs.get("order") == "trades" and (opened or closed):
-            lines.insert(-5, lines.pop(2))
-        return subject, "\n".join(lines)
+        lines.extend(["", f"We have closed {stats['completed_trades']} of the {stats['target']} trades needed for the review."])
+        details = "\n".join(lines).strip()
+        sections = [details, overview] if prefs.get("order") == "trades" else [overview, details]
+        return subject, "\n\n".join([greeting(self.ctx.now(), prefs), *sections, SIGN_OFF])
 
     def generate(self, s: Session, *, report_type: str = "DAILY", report_date=None, related_email_id: str | None = None) -> EmailReport:
         now = self.ctx.now()

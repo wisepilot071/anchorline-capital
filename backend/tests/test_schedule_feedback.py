@@ -109,4 +109,11 @@ def test_plain_language_paper_email(sim):
     data = engine.collect(sim.s, sim.ctx.now()-timedelta(days=1), sim.ctx.now())
     subject, body = engine.paper_message(data, sim.ctx.now().date())
     assert "No trades" in subject and "$100,000" in subject
-    assert body.startswith("Hi Karthik,") and "no trades" in body and len(body.split()) < 100
+    assert body.startswith(("Good morning,", "Good evening,")) and "no trades" in body and len(body.split()) < 100
+    assert body.endswith("Thank you,\nAnchorline Capital")
+    data["opened"] = [dict(ticker="SIM", quantity=2, avg_price="20", reason="Event https://sample.test/story",
+                           evidence_links=[{"url":"https://sample.test/story"}])]
+    sim.at(2026, 12, 15, 14, 0)
+    _, body = engine.paper_message(data, sim.ctx.now().date(), dict(zone="ET", order="summary"))
+    assert body.startswith("Good morning,") and "https" not in body
+    assert body.index("available cash") < body.index("We bought")

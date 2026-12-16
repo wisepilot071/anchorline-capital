@@ -10,13 +10,14 @@ const choices = {
   order: ["Lead with", ["summary","Results and cash"], ["trades","Company trades"]],
   tone: ["Writing style", ["warm","Conversational"], ["brief","Concise"]],
   rank: ["Closing trade order", ["time","First trade first"], ["impact","Largest gain or loss first"]],
-  zone: ["Closing trade times", ["ET","New York (ET)"], ["IST","India (IST)"]]
+  zone: ["Greeting and closing trade times", ["ET","New York (ET)"], ["IST","India (IST)"]]
 } as const;
 const defaults:Prefs={order:"summary",tone:"warm",zone:"ET",rank:"time",note:""};
 type Report = {subject:string; report_id:string; generated_at:string; report_type:string; delivery_status:string};
 
 function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
-  const [prefs,change]=useState({...defaults,...desk.data?.prefs});
+  const [draft,change]=useState<Prefs|null>(null);
+  const prefs=draft??{...defaults,...desk.data?.prefs,note:""};
   const [hint,explain]=useState("");
   function suggest(note:string){
     const patch:Partial<Prefs>={};
@@ -25,27 +26,32 @@ function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
     if(/\bIST\b|india/i.test(note))patch.zone="IST";
     else if(/\bET\b|new york/i.test(note))patch.zone="ET";
     if(/trades? first|companies first/i.test(note))patch.order="trades";
-    else if(/summary first|cash first|results first/i.test(note))patch.order="summary";
+    else if(/summary first|cash first|results first|gains? and loss(?:es)?|portfolio first/i.test(note))patch.order="summary";
     if(/largest|biggest|impact/i.test(note))patch.rank="impact";
     else if(/chronological|time order/i.test(note))patch.rank="time";
-    explain(Object.keys(patch).length?"Updated the choices above. Review them before saving.":"");
+    explain(Object.keys(patch).length?"Review the selected choices above. Other requests will be saved as notes.":"");
     change({...prefs,...patch,note});desk.tell("");
   }
   return <aside className="feedback-side">
     <Panel title="For the next email">
-      <form className="desk-form stacked" onSubmit={e=>{e.preventDefault();void desk.save({op:"format",prefs});}}>
-        <p className="muted">These settings are shared by everyone. Sent messages stay unchanged.</p>
+      <form className="desk-form stacked" onSubmit={e=>{e.preventDefault();void desk.save({op:"format",prefs},()=>{
+          change(null);
+          explain("");
+          desk.tell("Saved. Your selections apply to future reports. You can write another note now.");
+        });}}>
+        <p className="muted">These choices are shared. Emails already sent stay unchanged.</p>
         {(Object.keys(choices) as (keyof typeof choices)[]).map(k=>{
           const [label,...options]=choices[k];
           return <label key={k}>{label}
-            <select value={prefs[k]} onChange={e=>{change({...prefs,[k]:e.target.value});desk.tell("");}}>
+            <select disabled={desk.busy} value={prefs[k]} onChange={e=>{change({...prefs,[k]:e.target.value});desk.tell("");}}>
               {options.map(([id,name])=><option key={id} value={id}>{name}</option>)}
             </select></label>;
         })}
+        <div className="small muted">Reports open with a time-based greeting. The summary includes gains, losses, portfolio value and cash. News links are omitted. The email ends with “Thank you, Anchorline Capital.”</div>
         <label>What should change?
-          <textarea rows={4} maxLength={500} value={prefs.note} placeholder="Shorter, results first, largest moves first, times in IST…" onChange={e=>suggest(e.target.value)}/>
+          <textarea disabled={desk.busy} rows={4} maxLength={500} value={prefs.note} placeholder="Shorter, results first, largest moves first, times in IST…" onChange={e=>suggest(e.target.value)}/>
         </label>
-        <p className="small muted">{hint||"The selected settings apply automatically. Other comments are saved as notes. Keep personal details out."}</p>
+        <p className="small muted">{hint||"Only the choices above change automatically. Other requests are saved as notes. Leave out personal details."}</p>
         <button className="desk-main" disabled={desk.busy||!desk.data?.online}>Save feedback</button>
         <p role="status">{desk.message||(!desk.data?.online?"Waiting for the paper service.":"")}</p>
       </form>

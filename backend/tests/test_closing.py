@@ -20,7 +20,7 @@ def test_window_and_delivery(sim):
     sim.at(2026,12,15,21,5)
     assert check_close(sim.s,ctx)==check_close(sim.s,ctx)=="SENT"
     assert len(sent)==1 and "no paper fills" in sent[0][2]
-    assert "/head/email" in sent[0][2] and "#review=" not in sent[0][2]
+    assert sent[0][2].endswith("Thank you,\nAnchorline Capital") and "/head/email" not in sent[0][2]
     sim.at(2026,12,20,22)
     assert check_close(sim.s,ctx)=="NOT_DUE"
     sim.at(2026,12,21,22)
@@ -33,3 +33,20 @@ def test_trades(sim):
     _,body=compose(sim.s,now.date(),now,sim.ctx.broker.get_account(),sim.ctx.broker.list_positions(),0,
         dict(zone="IST",order="trades",tone="brief"))
     assert body.index("Bought")<body.index("Available cash") and "IST" in body
+
+
+def test_saved_summary_first_and_no_footer(sim):
+    from anchorline.engines.reporting.paper_format import summary_text, without_links
+    from datetime import datetime, timezone
+    prefs = dict(order="summary", zone="ET", tone="warm", rank="time", note="private user comment")
+    open_position(sim)
+    now = datetime(2026, 12, 14, 21, 5, tzinfo=timezone.utc)
+    _, body = compose(sim.s, now.date(), now, sim.ctx.broker.get_account(),
+                      sim.ctx.broker.list_positions(), 0, prefs)
+    assert body.startswith("Good evening,\n\nToday")
+    assert body.index("available cash") < body.index("Monday") < body.index("Bought")
+    assert body.endswith("Thank you,\nAnchorline Capital")
+    assert all(x not in body for x in ("private user comment", "News sources", "http", "[1]"))
+    assert without_links("Reason https://example.org/news") == "Reason"
+    msg = summary_text(prefs, Decimal(50), Decimal(-65), Decimal(100), Decimal(80), fees=Decimal(1))
+    assert "net loss of $16.00" in msg and "$50.00 in gains" in msg and "$65.00 in losses" in msg

@@ -2,12 +2,11 @@
 from collections import defaultdict
 from datetime import date, datetime, timedelta, time
 from decimal import Decimal
-from zoneinfo import ZoneInfo
-from urllib.parse import urlsplit
+from .paper_format import SIGN_OFF, greeting, report_zone, summary_text, usd, without_links
 from sqlalchemy import select
 from anchorline.core.config import PERMANENT
 from anchorline.core.util import NY, ensure_utc
-from anchorline.database.models import (BrokerFill, DecisionProposal, EmailReport, EventEvidence,
+from anchorline.database.models import (BrokerFill, DecisionProposal, EmailReport,
                                        FinancialEvent, LotClosure, Opportunity, OrderIntent, Position)
 from anchorline.engines.reliability.ops import get_meta
 from anchorline.scheduler.calendar import session_on
@@ -23,12 +22,8 @@ EXITS = {"MANDATORY_HOLDING_DEADLINE":"scheduled exit before the bell",
          "SAFETY_REMEDIATION_EXPOSURE":"exposure limit", "PILOT_FINAL_CLOSE":"pilot close"}
 
 
-def usd(x):
-    return ("−" if x < 0 else "") + f"${abs(x):,.2f}"
-
-
 def short(text):
-    text = " ".join((text or "").split())
+    text = without_links(text)
     return text if len(text) <= 155 else text[:152].rsplit(" ",1)[0]+"…"
 
 
@@ -48,19 +43,11 @@ def evidence(s, pos, ticker, day):
         why = "Manual entry. " + short(ev.title if ev else "News record unavailable.")
     else:
         why = "Manual request. " + ("News context only: " + short(ev.title) if ev else "No news rationale was recorded.")
-    link = None
-    if ev:
-        for url in s.scalars(select(EventEvidence.url).where(EventEvidence.event_id==ev.event_id,
-                EventEvidence.valid.is_(True)).order_by(EventEvidence.role)):
-            u = urlsplit(url)
-            if u.scheme=="https" and u.hostname and not u.username and not u.password and not u.query:
-                link = url.split("#")[0]
-                break
-    return name, why, link
+    return name, why
 
 
 def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
-    tz = ZoneInfo("Asia/Kolkata") if prefs.get("zone")=="IST" else NY
+    tz = report_zone(prefs)
     zone = "IST" if tz != NY else "ET"
     start = datetime.combine(day,time.min,NY)
     fills = s.scalars(select(BrokerFill).where(BrokerFill.executed_at>=start,
@@ -71,7 +58,7 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
     gains = losses = fees = Decimal(0)
     for fill in fills:
         groups[fill.ticker][fill.order_intent_id].append(fill)
-    rows, links = [], []
+    rows = []
     impact = {}
     for ticker, orders in groups.items():
         trades, reasons = [], []
@@ -79,11 +66,7 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
         for oid, parts in orders.items():
             order = s.get(OrderIntent,oid)
             pos = s.get(Position,order.position_id)
-            name, reason, url = evidence(s,pos,ticker,day)
-            if url and url not in links:
-                links.append(url)
-            if url:
-                reason += f" [{links.index(url)+1}]"
+            name, reason = evidence(s,pos,ticker,day)
             if reason not in reasons:
                 reasons.append(reason)
             qty = sum(p.qty for p in parts)
@@ -105,11 +88,7 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
         impact[len(rows)] = abs(pnl)
         rows.append(f"{label} · {usd(pnl)} realized\n"+"  /  ".join(trades)+"\n"+" ".join(dict.fromkeys(reasons)))
     net = gains+losses-fees
-    summary = (f"Gross profit {usd(gains)}  |  Gross loss {usd(abs(losses))}\n"
-               f"Realized result {usd(net)}  |  Available cash {usd(account.cash)}\n"
-               f"Account value {usd(account.equity)}")
-    if fees:
-        summary += f"  |  Recorded fees {usd(fees)}"
+    summary = summary_text(prefs, gains, losses, account.equity, account.cash, fees=fees, closing=True)
     status = "All positions closed. No orders are pending."
     if positions or pending:
         status = "Open positions: "+(", ".join(f"{p.ticker} ({p.qty:g})" for p in positions) or "none")+f". Pending orders: {pending}."
@@ -117,19 +96,15 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
         rows.append("There were no paper fills today.")
         if not positions and not pending:
             status = "No positions or orders are open."
-    intro = "Hi team,\n\nHere’s how the paper account finished today." if prefs.get("tone")!="brief" else "Hi team,"
+    intro = greeting(now, prefs)
     header = f"{day:%A, %d %B %Y} · US session\nChecked {now.astimezone(tz):%d %b, %H:%M} {zone}. Trade times are {zone}."
     if prefs.get("rank") == "impact" and impact:
         rows = [rows[i] for i in sorted(impact, key=impact.get, reverse=True)]
     details = "\n\n".join(rows)
-    sections = [summary+"\n"+status,details]
-    if prefs.get("order")=="trades":
-        sections.reverse()
-    if links:
-        sections.append("News sources\n"+"\n".join(f"[{i}] {u}" for i,u in enumerate(links,1)))
-    sections.append("Figures use Alpaca paper fills and matched lots. Open gains and losses are excluded from the realized result.")
-    sections.append("Thank you,\nAnchorline Capital")
-    return f"{day:%d %b} paper close | {usd(net)} realized", "\n\n".join([intro,header]+sections)
+    overview = summary + "\n" + status
+    sections = [header, details, overview] if prefs.get("order") == "trades" else [overview, header, details]
+    sections.append(SIGN_OFF)
+    return f"{day:%d %b} paper close | {usd(net)} realized", "\n\n".join([intro]+sections)
 
 
 def check_close(s, ctx):
@@ -173,8 +148,6 @@ def check_close(s, ctx):
                 params["page_token"]=chunk[-1]["id"]
             prefs = get_meta(s,"closing_preferences",{})
             subject, body = compose(s,day,now,account,ctx.broker.list_positions(),len(ctx.broker.list_open_orders()),prefs,ids)
-            from anchorline.tools.publish_dashboard import HOST
-            body += "\n\nWhat would make the next report more useful?\n"+HOST+"/head/email"
             rep = EmailReport(report_key=key,report_date=day,report_type="CLOSING",recipient=recipient,
                               subject=subject,body=body,environment="PAPER",data={"fills":len(ids)})
             s.add(rep)
