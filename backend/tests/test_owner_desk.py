@@ -9,7 +9,7 @@ from anchorline.engines.reliability.ops import get_meta
 from anchorline.engines.risk.allocation import set_allocation, allocations
 from anchorline.engines.risk.engine import RiskEngine, RiskResult
 from anchorline.scheduler.calendar import current_or_next_session
-from anchorline.tools.desk import challenge, handle, sha
+from anchorline.tools.desk import handle, public_text
 
 
 def paper(sim):
@@ -56,19 +56,10 @@ def test_budget_rejects_invalid_requests(sim):
         set_allocation(sim.s,ctx,req)
 
 
-def test_owner_only_login_and_feedback(sim):
+def test_public_redaction_and_feedback(sim):
     ctx=paper(sim)
-    ctx.settings=SimpleNamespace(EMAIL_ADDRESS="owner@example.invalid")
-    out=[]
-    ctx.email=SimpleNamespace(_api=lambda *a:{"emailAddress":ctx.settings.EMAIL_ADDRESS},
-        send=lambda *a,**kw:out.append(a))
-    request=dict(nonce="a"*64,time=int(time.time()),owner=sha("other@example.invalid"))
-    assert not challenge(sim.s,ctx,request)
-    request["owner"]=sha(ctx.settings.EMAIL_ADDRESS)
-    proof=challenge(sim.s,ctx,request)
-    assert proof and proof==challenge(sim.s,ctx,request)
-    assert not challenge(sim.s,ctx,{**request,"nonce":"b"*64})
-    assert len(out)==1 and out[0][0]==ctx.settings.EMAIL_ADDRESS
+    sample = "user@example.com https://example.com/letters#review=hidden https://news.example/article?token=private"
+    assert public_text(sample) == "[redacted] [redacted] https://news.example/article"
     prefs=dict(tone="brief",order="trades",rank="impact",zone="IST",note="Use IST")
     ack=handle(sim.s,ctx,dict(id="format-test",op="format",time=int(time.time()),prefs=prefs))
     assert ack["ok"] and get_meta(sim.s,"closing_preferences")==prefs

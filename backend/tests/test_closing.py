@@ -20,9 +20,7 @@ def test_window_and_delivery(sim):
     sim.at(2026,12,15,21,5)
     assert check_close(sim.s,ctx)==check_close(sim.s,ctx)=="SENT"
     assert len(sent)==1 and "no paper fills" in sent[0][2]
-    from anchorline.tools.publish_dashboard import report_card
-    card=report_card(dict(body=sent[0][2],delivery_status="SENT",report_type="CLOSING"),[])
-    assert card["sealed"] and "#review=" not in str(card)
+    assert "/head/email" in sent[0][2] and "#review=" not in sent[0][2]
     sim.at(2026,12,20,22)
     assert check_close(sim.s,ctx)=="NOT_DUE"
     sim.at(2026,12,21,22)

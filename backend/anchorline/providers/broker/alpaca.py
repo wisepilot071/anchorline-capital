@@ -183,7 +183,7 @@ class AlpacaMarketData(MarketDataProvider):
         bars, token = [], None
         while True:
             params = {"timeframe": timeframe, "start": start, "end": end, "feed": self.feed,
-                      "adjustment": "raw", "limit": 10000}
+                      "adjustment": "split" if timeframe == "1Day" else "raw", "limit": 10000}
             if token:
                 params["page_token"] = token
             js = self._request("GET", f"{self.base}/v2/stocks/{ticker}/bars", headers=self._auth.headers,
@@ -205,10 +205,54 @@ class AlpacaMarketData(MarketDataProvider):
         volume = sum(r["v"] for r in rows)
         return {"session_vwap": str(sum(D(r["vw"]) * r["v"] for r in rows) / volume),
                 "session_volume": volume, "feed": self.feed, "last_bar": rows[-1]["t"],
+                "recent_minutes": AlpacaMarketData._minutes(rows),
                 "recent_closes": [r["c"] for r in rows[-5:]]}
 
     def daily_bars(self, ticker: str, start: date, end: date) -> list[Bar]:
-        return self._bars(ticker, "1Day", start.isoformat(), end.isoformat())
+        return self._bars(ticker, "1Day", datetime.combine(start, time.min, NY).isoformat(),
+                          datetime.combine(end, time(16), NY).isoformat())
+
+    @staticmethod
+    def _minutes(rows):
+        return [{"time": r["t"], "close": r["c"], "volume": r["v"]} for r in rows[-7:]]
+
+    def scan_breakouts(self, tickers, dates, opened, closed, now):
+        from anchorline.engines.enrichment.breakout import assess, window
+        if not tickers or len(dates) != 7:
+            return []
+
+        def fetch(frame, start, end, feed):
+            params = {"symbols": ",".join(tickers), "feed": feed, "timeframe": frame,
+                      "start": start.isoformat(), "end": end.isoformat(), "limit": 10000,
+                      "adjustment": "split" if frame == "1Day" else "raw"}
+            return self._request("GET", self.base + "/v2/stocks/bars", headers=self._auth.headers,
+                                 params=params).json().get("bars") or {}
+
+        start = datetime.combine(dates[0], time.min, NY)
+        end = datetime.combine(dates[-1], time(16), NY)
+        feed = "sip"
+        try:
+            daily = fetch("1Day", start, end, feed)
+        except Exception:
+            feed = self.feed
+            daily = fetch("1Day", start, end, feed)
+        live = opened <= now < closed
+        cutoff = now.replace(second=0, microsecond=0)
+        minutes = {}
+        if live and cutoff > opened:
+            try:
+                minutes = fetch("1Min", max(opened, cutoff-timedelta(minutes=15)), cutoff, self.feed)
+            except Exception:
+                pass  # Show the daily range without claiming a live signal.
+        result = []
+        for ticker in tickers:
+            bars = [Bar(day=_ts(b["t"]).astimezone(NY).date(), open=D(b["o"]), high=D(b["h"]),
+                        low=D(b["l"]), close=D(b["c"]), volume=int(b["v"])) for b in daily.get(ticker, [])]
+            rows = [r for r in minutes.get(ticker, []) if opened <= _ts(r["t"]) < cutoff
+                    and r.get("vw") and r.get("v", 0) > 0]
+            tape = {"feed": self.feed, "recent_minutes": AlpacaMarketData._minutes(rows)}
+            result.append(dict(ticker=ticker, **assess(window(bars, dates, feed), tape, now, live)))
+        return result
 
     def intraday_bars(self, ticker: str, start: datetime, end: datetime) -> list[Bar]:
         return self._bars(ticker, "5Min", start.isoformat(), end.isoformat())

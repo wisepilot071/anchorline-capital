@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import Shell from "@/components/Shell";
 import { ErrorNote, Loading, Panel, Status } from "@/components/ui";
-import {useDesk, OwnerLogin, SignOut, type Prefs} from "@/components/OwnerDesk";
+import {useDesk, type Prefs} from "@/components/OwnerDesk";
 import { usePoll } from "@/lib/usePoll";
 import { human, when } from "@/lib/format";
 
@@ -34,7 +34,7 @@ function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
   return <aside className="feedback-side">
     <Panel title="For the next email">
       <form className="desk-form stacked" onSubmit={e=>{e.preventDefault();void desk.save({op:"format",prefs});}}>
-        <p className="muted">Choose how future reports read. Sent messages stay unchanged.</p>
+        <p className="muted">These settings are shared by everyone. Sent messages stay unchanged.</p>
         {(Object.keys(choices) as (keyof typeof choices)[]).map(k=>{
           const [label,...options]=choices[k];
           return <label key={k}>{label}
@@ -45,7 +45,7 @@ function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
         <label>What should change?
           <textarea rows={4} maxLength={500} value={prefs.note} placeholder="Shorter, results first, largest moves first, times in IST…" onChange={e=>suggest(e.target.value)}/>
         </label>
-        <p className="small muted">{hint||"The selected settings apply automatically. Other comments are saved as notes."}</p>
+        <p className="small muted">{hint||"The selected settings apply automatically. Other comments are saved as notes. Keep personal details out."}</p>
         <button className="desk-main" disabled={desk.busy||!desk.data?.online}>Save feedback</button>
         <p role="status">{desk.message||(!desk.data?.online?"Waiting for the paper service.":"")}</p>
       </form>
@@ -54,26 +54,25 @@ function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
 }
 export default function Mail(){
   const mail=usePoll<{reports:Report[]}>("/api/head/email",30000);
-  const [review,key]=useState("");
   const [id,select]=useState("");
-  useEffect(()=>{if(/^#review=[a-f0-9]{64}$/.test(location.hash))key(location.hash.slice(8));},[]);
-  const desk=useDesk(review);
+  useEffect(()=>{if(location.hash.startsWith("#review="))history.replaceState(null,"",location.pathname);},[]);
+  const desk=useDesk(true);
   const {data}=desk;
   const copies=data?.letters||[];
   const selected=copies.find(r=>r.id===id)||copies[0];
-  return <Shell title="Sent emails" sub="Read the original messages and shape future reports." allow={["INVESTMENT_HEAD"]}>
+  return <Shell title="Sent emails" sub="Public paper reports and feedback. Email addresses and private links are hidden." allow={["INVESTMENT_HEAD"]}>
     <div className="stack">
       <ErrorNote error={mail.error}/>
-      {desk.loading?<Loading/>:!data?<Panel title="Read your reports"><OwnerLogin refresh={desk.refresh}/><p role="status">{desk.message}</p></Panel>:
+      {desk.loading?<Loading/>:!data?<Panel title="Read your reports"><p role="status">{desk.message}</p></Panel>:
         <div className="desk-layout">
           <div className="stack">
-            {selected?<Panel title={selected.subject} action={data.owner?<SignOut/>:null}>
+            {selected?<Panel title={selected.subject}>
               <div className="desk-meta"><Status tone="ok">Gmail Sent</Status> · {human(selected.kind)} · {when(new Date(selected.sent).toISOString())}</div>
               {copies.length>1&&<label className="desk-pick">Read another email
                 <select value={selected.id} onChange={e=>select(e.target.value)}>{copies.map(r=><option value={r.id} key={r.id}>{r.subject}</option>)}</select>
               </label>}
               <article className="desk-letter">{selected.body.split(/(https:\/\/[^\s]+)/g).map((t,i)=>t.startsWith("https://")?<a key={i} href={t} target="_blank" rel="noreferrer">{t}</a>:t)}</article>
-            </Panel>:<Panel title="Sent copies"><p>Waiting for Gmail verification.</p><SignOut/></Panel>}
+            </Panel>:<Panel title="Sent copies"><p>Waiting for Gmail verification.</p></Panel>}
           </div>
           <Feedback desk={desk}/>
         </div>}

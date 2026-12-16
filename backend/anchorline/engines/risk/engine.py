@@ -91,6 +91,8 @@ class RiskEngine:
                "SECTOR_RESTRICTED_OR_UNKNOWN", sector)
         _check(res, "action_allowed", dec.proposed_action == "OPEN_LONG_CANDIDATE"
                and dec.proposed_action in PERMANENT.allowed_actions, "ACTION_NOT_ALLOWED", dec.proposed_action)
+        _check(res, "score_threshold", opp.score is not None and opp.score >= self.ctx.settings.SCORE_ELIGIBLE_THRESHOLD,
+               "SCORE_BELOW_THRESHOLD", str(opp.score))
         mstate = market_state(s, now)
         sess = current_or_next_session(s, now)
         buffer = timedelta(minutes=max(self.ctx.settings.EXIT_BUFFER_MINUTES, 15 if self.ctx.mode == "PAPER" else 0))

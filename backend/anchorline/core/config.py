@@ -105,7 +105,7 @@ class Settings(BaseSettings):
     RISK_APPROVAL_TTL_SECONDS: int = 120
     EXIT_BUFFER_MINUTES: int = 30
     REPORT_MINUTES_BEFORE_OPEN: int = 30
-    SCORE_ELIGIBLE_THRESHOLD: int = 85
+    SCORE_ELIGIBLE_THRESHOLD: int = 70
     DAILY_AI_BUDGET_USD: Decimal = Decimal("15")
 
     SYSTEM_TIMEZONE: str = "UTC"

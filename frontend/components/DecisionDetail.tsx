@@ -8,7 +8,8 @@ import { ReactNode, useState } from "react";
 import { Drawer, Icon, More, StateTag, Status, Table } from "./ui";
 import { usePoll } from "@/lib/usePoll";
 import { human, qty, signClass, usd, when, pct } from "@/lib/format";
-import { eventType, exitReason, reason, strength, verificationStatus } from "@/lib/plain";
+import { BreakoutSummary } from "./Breakouts";
+import { BUY_THRESHOLD, eventType, exitReason, reason, strength, verificationStatus } from "@/lib/plain";
 
 const AGENT_NAMES: Record<string, string> = {
   RESEARCH_ANALYST: "Research analyst — what happened",
@@ -75,6 +76,7 @@ export function DecisionTrail({ id }: { id: string }) {
           {score && <span className="muted">Strength <strong className="num" style={{ color: "var(--ink)" }}>{Number(score.weighted_score).toFixed(1)}</strong> / 100 · {strength(score.weighted_score).label}</span>}
           {trade && <span className={signClass(trade.realized_pnl)}>Result {usd(trade.realized_pnl)} ({pct(trade.realized_return)})</span>}
         </div>
+        {d.breakout_7 && <BreakoutSummary row={d.breakout_7}/>}
         {!score && <p className="note" style={{marginTop:10}}>Only proposed buys that pass independent review and evidence checks receive a score.</p>}
         {(d.opportunity.rejection_codes || []).length > 0 && <p className="note" style={{ marginTop: 8 }}>Why it stopped: {d.opportunity.rejection_codes.map(reason).join("; ")}</p>}
       </section>
@@ -107,7 +109,7 @@ export function DecisionTrail({ id }: { id: string }) {
             { h: "Criterion", r: (r: any) => human(r[0]) },
             { h: "Score", r: (r: any) => <span className={r[1].missing ? "loss" : ""}>{Number(r[1].score).toFixed(0)}</span>, num: true },
             { h: "Basis", r: (r: any) => <span className="note">{r[1].basis}</span> }]} />
-          <p className="note">Rubric {score.rubric_version}. 85 or more is eligible for risk review; 55 to under 85 is monitored. Below 55 or missing mandatory data stops the trade.</p>
+          <p className="note">Rubric {score.rubric_version}. The current minimum for risk review is {d.score_threshold??BUY_THRESHOLD}/100. Lower scores from 55 are monitored. Below 55 or missing mandatory data stops the trade.</p>
         </More>}
       </Section>
 

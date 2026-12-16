@@ -35,13 +35,12 @@ export function verificationStatus(state?: string | null): { label: string; tone
   }
 }
 
-/** Opportunity strength from the deterministic rubric (≥ 85 eligible, 55–84 monitor, < 55 reject). */
+export const BUY_THRESHOLD = 70;
 export function strength(score?: string | number | null): { label: string; tone: Tone } {
   if (score === null || score === undefined || score === "") return { label: "Not scored", tone: "neutral" };
   const n = Number(score);
-  if (n >= 85) return { label: "Strong", tone: "ok" };
-  if (n >= 70) return { label: "Moderate", tone: "warn" };
-  if (n >= 55) return { label: "Low priority", tone: "neutral" };
+  if (n >= BUY_THRESHOLD) return { label: "Strong", tone: "ok" };
+  if (n >= 55) return { label: "Monitoring", tone: "warn" };
   return { label: "Weak", tone: "neutral" };
 }
 
@@ -67,7 +66,8 @@ const CODES: Record<string, string> = {
   UNSUPPORTED_NUMERICAL_CLAIM: "The source did not support a reported figure.",
   FACT_QUOTE_NOT_IN_SOURCE: "A quoted passage could not be found in the source.",
   TICKER_VALIDATION_FAILED: "The stock listing could not be confirmed.",
-  SCORE_MONITOR: "Promising, but below the trading threshold of 85",
+  SCORE_MONITOR: "Below the threshold at the time of review",
+  SCORE_BELOW_THRESHOLD: "Below the minimum buy score",
   STOCK_EXPOSURE_LIMIT: "Would exceed the per-stock limit",
   CASH_WOULD_BE_NONPOSITIVE: "Would leave too little cash",
   EXIT_DEADLINE_AFTER_PILOT_END: "Could not be exited before the pilot ends",

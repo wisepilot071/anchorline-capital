@@ -22,13 +22,11 @@ MANDATORY = {"liquidity", "market_context", "financial_significance"}
 CONSERVATIVE_MISSING = Decimal("0")  # missing data never receives a favourable score
 
 
-def band(score: Decimal, eligible: int = 85) -> str:
+def band(score: Decimal, eligible: int = 70) -> str:
     if score >= eligible:
         return "ELIGIBLE_FOR_RISK_REVIEW"
-    if score >= 70:
-        return "MONITOR"
     if score >= 55:
-        return "LOW_PRIORITY_MONITOR"
+        return "MONITOR"
     return "REJECT"
 
 
@@ -42,7 +40,7 @@ def freshness_score(published: datetime | None, now: datetime) -> Decimal | None
     return D(0)
 
 
-def score_opportunity(s: Session, snapshot: dict, analyses: dict, now: datetime, eligible_threshold: int = 85) -> dict:
+def score_opportunity(s: Session, snapshot: dict, analyses: dict, now: datetime, eligible_threshold: int = 70) -> dict:
     crit: dict[str, dict] = {}
     missing: list[str] = []
 

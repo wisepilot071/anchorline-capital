@@ -9,9 +9,10 @@ import { EventPerformanceChart, SourceReliabilityChart } from "@/components/char
 import { DecisionDrawer, useDrawer } from "@/components/DecisionDetail";
 import { usePoll } from "@/lib/usePoll";
 import { human, pct, when } from "@/lib/format";
-import { eventType, reason, verificationStatus } from "@/lib/plain";
+import { Breakouts } from "@/components/Breakouts";
+import { BUY_THRESHOLD, eventType, reason, verificationStatus } from "@/lib/plain";
 
-const TABS = ["news", "decisions", "learning"] as const;
+const TABS = ["news", "decisions", "breakouts", "learning"] as const;
 type Tab = (typeof TABS)[number];
 
 export default function Intelligence() {
@@ -29,7 +30,7 @@ export default function Intelligence() {
     <Shell title="Intelligence" sub="The news the system found, what it decided, and what it has learned from results." allow={["INVESTMENT_HEAD"]}>
       <MarketWindow market={pipe.data?.market} inspect={drawer.open} />
       <Tabs label="Intelligence sections" value={tab} onChange={setTab} tabs={[
-        { id: "news", label: "News & Opportunities" }, { id: "decisions", label: "AI Decisions" }, { id: "learning", label: "Learning" }]} />
+        { id: "news", label: "News & Opportunities" }, { id: "decisions", label: "AI Decisions" }, { id: "breakouts", label: "Breakouts" }, { id: "learning", label: "Learning" }]} />
       {tab === "news" && <TabPanel label="News & Opportunities">
         <ErrorNote error={intel.error || pipe.error} />
         {!intel.data || (!pipe.data && !pipe.error) ? <Loading /> : <News events={intel.data.events} articles={intel.data.articles} oppByEvent={oppByEvent} onInspect={drawer.open} />}
@@ -37,6 +38,10 @@ export default function Intelligence() {
       {tab === "decisions" && <TabPanel label="AI Decisions">
         <ErrorNote error={pipe.error} />
         {!pipe.data ? <Loading /> : <Decisions opps={pipe.data.opportunities} eventById={eventById} onInspect={drawer.open} />}
+      </TabPanel>}
+      {tab === "breakouts" && <TabPanel label="Breakouts">
+        <ErrorNote error={pipe.error} />
+        {pipe.data ? <Breakouts market={pipe.data.market}/> : !pipe.error && <Loading/>}
       </TabPanel>}
       {tab === "learning" && <TabPanel label="Learning">
         <ErrorNote error={learn.error} />
@@ -59,7 +64,7 @@ function ReviewTools({items, filters, filter, choose, query, search}:any) {
       <input type="search" aria-label="Search ticker or headline" placeholder="Search ticker or headline" value={query} onChange={e=>search(e.target.value)} />
     </div>
     <details className="score-guide"><summary>How does scoring work?</summary>
-      <p>Verified news can still lead to a skip. Only a proposed buy that passes independent review and evidence checks gets a score out of 100. Scores of 85 or higher qualify for risk checks. Missing required data blocks a trade.</p>
+      <p>Verified news can still lead to a skip. Only a proposed buy that passes independent review and evidence checks gets a score out of 100. Scores of {BUY_THRESHOLD} or higher qualify for risk checks. Missing required data blocks a trade.</p>
     </details>
   </>;
 }

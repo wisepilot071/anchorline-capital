@@ -1,9 +1,7 @@
-"""Signed relay for the private owner view. Never submits, cancels or retries orders."""
+"""Signed relay for the public paper view. Never submits, cancels or retries orders."""
 import base64
-import hashlib
 import json
 import re
-import secrets
 import time
 from email.utils import parseaddr
 
@@ -17,14 +15,15 @@ from anchorline.core.context import build_paper_context, assert_environment
 from anchorline.database.base import SessionLocal
 from anchorline.database.models import EmailReport
 from anchorline.engines.reliability.ops import get_meta, set_meta
-from anchorline.engines.risk.allocation import allocations, set_allocation
+from anchorline.engines.risk.allocation import BudgetError, allocations, set_allocation
 from anchorline.providers.email.gmail import _plain_body
 from anchorline.scheduler.calendar import current_or_next_session
 from anchorline.tools.publish_dashboard import HOST
 
 
-def sha(value):
-    return hashlib.sha256(value.encode()).hexdigest()
+def public_text(value):
+    value = re.sub(r"\S*#review=\S+|\S+@\S+", "[redacted]", value, flags=re.I)
+    return re.sub(r"(https?://[^\s?#]+)[?#]\S+", r"\1", value, flags=re.I)
 
 
 def letters(s, ctx, verified):
@@ -51,38 +50,12 @@ def letters(s, ctx, verified):
                 body = re.sub(r'https://\S+/head/email#review=\S+', '[private feedback link omitted]', body)
                 if not body or "#review=" in body:
                     continue
-                verified[mid] = {"id": r.report_id, "subject": r.subject, "body": body,
+                verified[mid] = {"id": r.report_id, "subject": public_text(r.subject), "body": public_text(body),
                                  "sent": int(m["internalDate"]), "kind": r.report_type}
             except Exception:
                 continue
         copies.append(verified[mid])
     return copies
-
-
-def challenge(s, ctx, req):
-    now = int(time.time())
-    nonce = req["nonce"]
-    if (not re.fullmatch("[a-f0-9]{64}", nonce) or not -5 <= now-req["time"] < 120
-            or req["owner"] != sha(ctx.settings.EMAIL_ADDRESS.lower())):
-        return None
-    last = get_meta(s, "desk_login", {})
-    if last.get("nonce") == nonce:
-        return last.get("proof")
-    recent = [t for t in last.get("times", []) if now-t < 86400]
-    if recent and (now-recent[-1] < 180 or len(recent) >= 8):
-        return None
-    owner = ctx.settings.EMAIL_ADDRESS
-    if ctx.email._api("GET", "/profile")["emailAddress"].lower() != owner.lower():
-        return None
-    code = secrets.token_hex(5).upper()
-    ctx.email.send(owner, "Anchorline sign-in code",
-                   f"Your sign-in code is {code}. It expires in 10 minutes.\n\n"
-                   "Enter it only on the Anchorline dashboard. If you did not request it, ignore this message.",
-                   idempotency_key="desk-login-" + nonce)
-    proof = {"nonce": nonce, "digest": sha(nonce+code), "until": now+600}
-    set_meta(s, "desk_login", {"nonce": nonce, "proof": proof, "times": recent+[now]})
-    s.commit()
-    return proof
 
 
 def handle(s, ctx, req):
@@ -107,7 +80,7 @@ def handle(s, ctx, req):
             return None
     except ValueError as exc:
         s.rollback()
-        ack.update(ok=False, message=str(exc) if type(exc) is ValueError else "Invalid request.")
+        ack.update(ok=False, message=str(exc) if isinstance(exc, BudgetError) else "Invalid request.")
     except Exception:
         s.rollback()
         ack.update(ok=False, message="Could not confirm the change. Check the dashboard before trying again.")
@@ -119,7 +92,7 @@ def handle(s, ctx, req):
 def relay(client, key, data):
     data["stamp"] = int(time.time()*1000)
     raw = json.dumps(data, separators=(",", ":")).encode()
-    signature = key.sign(b"owner-desk-v1\n"+raw)
+    signature = key.sign(b"paper-desk-v2\n"+raw)
     return client.post(HOST+"/api/desk", content=raw, headers={
         "x-desk-signature": base64.b64encode(signature).decode(), "content-type": "application/json"
     }).raise_for_status().json()
@@ -130,7 +103,7 @@ def run():
     key = Ed25519PrivateKey.from_private_bytes(bytes.fromhex(env["DASHBOARD_SIGNING_SEED"]))
     ctx = build_paper_context()
     init_database(ctx.settings, create_tables=False)
-    verified, proof, last = {}, None, 0
+    verified, last = {}, 0
     with httpx.Client(timeout=10) as client:
         while True:
             try:
@@ -138,9 +111,9 @@ def run():
                     assert_environment(s, "PAPER")
                     ss = current_or_next_session(s, ctx.now())
                     packet = {"day": str(ss.day) if ss else "", "items": allocations(s, ss),
-                              "owner": sha(ctx.settings.EMAIL_ADDRESS.lower()),
-                              "prefs": get_meta(s, "closing_preferences", {}),
-                              "receipt": get_meta(s, "desk_receipt", {}), "proof": proof}
+                              "prefs": {k:v for k,v in get_meta(s, "closing_preferences", {}).items()
+                                        if k in ("tone", "order", "zone", "rank")},
+                              "receipt": get_meta(s, "desk_receipt", {})}
                     if time.time()-last > 60:
                         packet["letters"] = letters(s, ctx, verified)
                         raw = json.dumps(packet)
@@ -151,12 +124,9 @@ def run():
                     work = relay(client, key, packet)
                     if "letters" in packet:
                         last = time.time()
-                    proof = None
-                    if work.get("login"):
-                        proof = challenge(s, ctx, work["login"])
                     if work.get("command"):
                         handle(s, ctx, work["command"])
-                time.sleep(1 if work.get("command") or proof else 12)
+                time.sleep(1 if work.get("command") else 12)
             except Exception as exc:
-                print("Owner sync unavailable",type(exc).__name__,flush=True)
+                print("Paper dashboard sync unavailable",type(exc).__name__,flush=True)
                 time.sleep(15)

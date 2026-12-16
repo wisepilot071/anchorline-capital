@@ -4,7 +4,9 @@ import base64
 import gzip
 import json
 import time
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
+from functools import lru_cache
+import re
 
 import httpx
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
@@ -33,18 +35,30 @@ def audit_summary(entries):
     return [{k: e.get(k) for k in fields} for e in entries]
 
 
-def report_card(r, fields):
-    import hashlib
-    import os
-    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
-    card = {k:r.get(k) for k in fields}
-    body = r.get("body") or ""
-    if r["report_type"]=="CLOSING" and r["delivery_status"]=="SENT" and "#review=" in body:
-        key = bytes.fromhex(body.rsplit("#review=",1)[1].strip())
-        iv = os.urandom(12)
-        box = AESGCM(key).encrypt(iv,body.encode(),None)
-        card.update(digest=hashlib.sha256(key).hexdigest(),sealed=base64.b64encode(iv+box).decode())
-    return card
+@lru_cache(maxsize=1)
+def market_client():
+    from anchorline.core.config import get_settings
+    from anchorline.providers.broker.alpaca import AlpacaMarketData
+    cfg = get_settings()
+    return AlpacaMarketData(cfg.ALPACA_PAPER_API_KEY, cfg.ALPACA_PAPER_API_SECRET,
+                            cfg.ALPACA_DATA_BASE_URL, cfg.ALPACA_MARKET_DATA_FEED)
+
+
+def update_breakouts(pipeline):
+    market = pipeline["market"]
+    try:
+        candidates = [x["symbol"] for x in market["review"]] + [
+            o["ticker"] for o in pipeline["opportunities"]
+            if o.get("proposed_action") in ("MONITOR", "OPEN_LONG_CANDIDATE")]
+        tickers = list(dict.fromkeys(t for t in candidates if re.fullmatch(r"[A-Z][A-Z0-9.\-]{0,8}", t)))[:40]
+        dates = [date.fromisoformat(v) for v in market["previous_sessions"]]
+        market["breakouts"] = market_client().scan_breakouts(
+            tickers, dates, datetime.fromisoformat(market["opens"]),
+            datetime.fromisoformat(market["closes"]), datetime.now(timezone.utc))
+    except Exception as exc:
+        print("Breakout scan unavailable", type(exc).__name__, flush=True)
+        market["breakouts"] = []
+        market["scan_error"] = True
 
 
 def snapshot():
@@ -86,10 +100,11 @@ def snapshot():
         fields = ("report_id", "report_type", "report_date", "delivery_status", "generated_at",
                   "narrative_source", "send_attempts", "subject")
         pages["head/email"] = dict(messages=[], commands=[], policy_changes=[], reports=[
-            report_card(r,fields) for r in reports if r["report_type"] in {"DAILY", "STATUS", "CLOSING"}])
+            {k:r.get(k) for k in fields} for r in reports if r["report_type"] in {"DAILY", "STATUS", "CLOSING"}])
         pages["families"] = get("families")
         for index, record in enumerate(pages["families"]["families"], 1):
             record.update(family_id=f"example-{index}", display_name=f"Family {index:02d}")
+        update_breakouts(pages["head/pipeline"])
         # Fetch time-sensitive data after slower research requests, before changing roles.
         for path in ("head/portfolio", "head/overview", "sync"):
             pages[path] = get(path)

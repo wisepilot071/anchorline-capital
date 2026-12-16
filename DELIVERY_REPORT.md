@@ -57,7 +57,7 @@ order is looked up before it can be resubmitted. Dashboards poll the API and sho
 **Execution flow.**
 
 1. Pipeline: collect → verify → enrich → analyse → critic → validate → score.
-2. If the score is at least 85, three-layer risk checks run, then the position is sized at a 9% target and never above 10%.
+2. If the score is at least 70, three-layer risk checks run, then the position is sized at a 9% target and never above 10%.
 3. Pre-submission revalidation, then an Alpaca paper limit order.
 4. Fill reconciliation, then monitoring until the thesis is invalidated or the mandatory exit deadline is reached.
 5. Exit, then evaluation, then learning.

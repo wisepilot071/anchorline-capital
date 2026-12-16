@@ -176,9 +176,9 @@ def test_workflow_rejects_illegal_transitions():
 # ---------------- scoring & learning maths
 def test_rubric_weights_and_bands():
     assert sum(WEIGHTS.values()) == 1
-    assert band(Decimal("85")) == "ELIGIBLE_FOR_RISK_REVIEW"
-    assert band(Decimal("84.99")) == "MONITOR"
-    assert band(Decimal("60")) != "ELIGIBLE_FOR_RISK_REVIEW"
+    assert band(Decimal("70")) == "ELIGIBLE_FOR_RISK_REVIEW"
+    assert band(Decimal("69.99")) == "MONITOR"
+    assert band(Decimal("54.99")) == "REJECT"
 
 
 def test_bounded_update_never_exceeds_two_points():

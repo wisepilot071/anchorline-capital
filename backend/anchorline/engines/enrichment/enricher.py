@@ -106,9 +106,12 @@ class EnrichmentEngine:
         bars = [b for b in bars if b.day < today][-21:]
         if len(bars) < 6:
             return {"available": False, "bars": len(bars)}
+        from anchorline.scheduler.calendar import sessions
+        from .breakout import window
+        dates = [ss.day for ss in sessions(s, today - timedelta(days=25), today - timedelta(days=1))][-7:]
         closes = [float(b.close) for b in bars]
         rets = [closes[i] / closes[i - 1] - 1 for i in range(1, len(closes))]
-        return {"available": True, "bars": len(bars), "feed": feed, "previous_close": bars[-1].close, "last_close_date": bars[-1].day.isoformat(),
+        return {"available": True, "bars": len(bars), "seven_sessions": window(bars, dates, feed), "feed": feed, "previous_close": bars[-1].close, "last_close_date": bars[-1].day.isoformat(),
                 "avg_daily_volume_20d": int(sum(b.volume for b in bars[-20:]) / min(20, len(bars))),
                 "volatility_20d_pct": round(statistics.pstdev(rets) * 100, 3),
                 "return_5d_pct": round((closes[-1] / closes[-6] - 1) * 100, 3)}
@@ -212,6 +215,9 @@ class EnrichmentEngine:
             except Exception:
                 missing.append("session_vwap")
         s_ = self.ctx.settings
+        if self.ctx.mode == "PAPER":
+            from .breakout import assess
+            mctx["breakout_7"] = assess(hist.get("seven_sessions") or {}, mctx, now, mstate == "OPEN")
         adv = hist.get("avg_daily_volume_20d")
         spread = quote_dict.get("spread_bps")
         liq = {"avg_daily_volume_20d": adv, "spread_bps": spread, "min_adv": s_.MIN_AVG_DAILY_VOLUME,

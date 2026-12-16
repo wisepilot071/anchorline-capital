@@ -17,7 +17,7 @@ from anchorline.engines.reliability.ops import record_usage
 from anchorline.providers.base import LLMProvider
 from anchorline.providers.llm.providers import extract_json
 
-PROMPT_VERSION = "2026-12-15.intraday.v3"
+PROMPT_VERSION = "2026-12-16.intraday.v4"
 
 COMMON_GUARDRAILS = """You are an analytical component inside Anchorline Capital's paper-trading research system.
 Rules you must follow:
@@ -97,6 +97,11 @@ Use a disciplined long-only intraday desk approach. Identify today's verified ca
 relative strength versus the benchmark, volume and the observed price level that would
 confirm or invalidate the thesis. Distinguish a VWAP reclaim from merely trading above
 VWAP. Do not chase an extended move or infer a reclaim without an observed crossing.
+Use market_context.breakout_7 to assess the trend and distance to the high of the
+last seven completed sessions. Cite the high, status and volume ratio when available
+in the rationale. Only CONFIRMED supports a breakout thesis. NEAR and ABOVE are
+unconfirmed. Do not predict a breakout or infer confirmation from missing data.
+Other setups still need independent confirmation.
 Treat IEX volume and VWAP as single-venue observations. Missing confirmation merits
 MONITOR and a specific recheck condition. SKIP immaterial or contradicted catalysts.
 For a decision use one holding session. In decision_rationale give an if/then entry,

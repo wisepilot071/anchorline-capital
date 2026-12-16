@@ -61,7 +61,8 @@ class IntelligenceEngine:
             return self._incomplete(s, opp, ",".join(failed), financial.errors + market.errors)
         risk_in = {"title": snap["title"], "ticker": snap["ticker"], "verified_facts": snap["verified_facts"],
                    "evidence_ids": snap["evidence_ids"], "financial": financial.output.model_dump(),
-                   "market": market.output.model_dump(), "liquidity_context": snap["liquidity_context"]}
+                   "market": market.output.model_dump(), "market_context": snap["market_context"],
+                   "liquidity_context": snap["liquidity_context"]}
         ai_risk = self._agent(s, opp, "ai_risk", RiskObservations, risk_in, "AI_RISK_ANALYST")
         if ai_risk.output is None:
             return self._incomplete(s, opp, "AI_RISK_ANALYST", ai_risk.errors)

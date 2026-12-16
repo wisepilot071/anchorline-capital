@@ -17,7 +17,18 @@
 * **Redaction (defence in depth)**: `core/security.redact()` removes every configured secret value, bearer tokens, `key=/token=/secret=` query parameters, database URL passwords and `sk-…` keys from provider errors, stage errors, job errors, incidents and worker/scheduler output (`test_redaction_removes_secrets_from_error_text`). The 500 handler returns only `internal error`.
 * Production start-up refuses a default or short (< 32 chars) `APP_SECRET_KEY`.
 
-## Authentication and authorisation
+## Public paper dashboard
+
+The Vercel deployment publishes a signed projection from the private backend. Anyone with the URL can read
+redacted copies of verified paper reports and change shared closing report preferences. Free text is stored
+as feedback and excluded from the public projection and sent reports. Anyone can add, replace or remove
+a shared paper cap of $1,000–$10,000 per stock for one session. This affects sizing for qualifying entries.
+Removing a cap restores normal sizing. Only the backend can submit orders after independent checks.
+The public route accepts only those two types of changes, validates them, and relays them for backend
+validation. Origin checks and throttling limit misuse but do not identify visitors. Keep the underlying
+API and the database private.
+
+## Authentication and authorisation for the private API
 
 * **No login page (by owner's request).** With `OPEN_DASHBOARD_ACCESS=true` (default) the dashboard opens
   without a password and a "Viewing as" switcher picks the view; `POST /api/auth/view` issues a signed,

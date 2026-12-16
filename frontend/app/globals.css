@@ -425,3 +425,14 @@ button.desk-main:hover { background:#55e797; }
   .desk-form label { width:100%; }
   .desk-letter { font-size:14px; }
 }
+
+.break-header,.break-row {display:flex; align-items:center; gap:16px; justify-content:space-between}
+.break-header input {max-width:200px}
+.break-row {display:grid;grid-template-columns:1fr 1fr 1.4fr 1.3fr 1.55fr;border-top:1px solid var(--line); padding:16px 0; font-variant-numeric:tabular-nums}
+.break-row small {display:block; color:var(--slate); margin:4px 0}
+.break-row svg {vertical-align:middle;margin-right:10px}
+@media(max-width:950px){
+  .break-row {grid-template-columns:1fr 1fr;gap:10px;font-size:14px}
+  .break-header {align-items:stretch;flex-direction:column}
+  .break-row>div:last-child {grid-column:1/-1}
+}

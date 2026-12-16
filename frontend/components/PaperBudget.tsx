@@ -1,13 +1,14 @@
 "use client";
+import {BUY_THRESHOLD} from "@/lib/plain";
 import {useState} from "react";
-import {useDesk,OwnerLogin,SignOut} from "./OwnerDesk";
+import {useDesk} from "./OwnerDesk";
 import {day,usd,when} from "@/lib/format";
 import {Panel} from "./ui";
 
 type Candidate={ticker:string;workflow_state:string;proposed_action?:string;score?:number;updated_at:string};
 export function PaperBudget({system,enabled,market,opportunities,cash,orders,holdings}:{
   system?:any;enabled:boolean;
-  market?:{opens:string;closes:string;exit_at?:string;as_of:string};opportunities:Candidate[];cash:number;orders:any[];holdings:any[]
+  market?:{score_threshold?:number;opens:string;closes:string;exit_at?:string;as_of:string};opportunities:Candidate[];cash:number;orders:any[];holdings:any[]
 }){
   const [show,open]=useState(false);
   const [ticker,type]=useState("");
@@ -28,7 +29,8 @@ export function PaperBudget({system,enabled,market,opportunities,cash,orders,hol
   const status=!market||Date.now()-Date.parse(market.as_of)>300000?"Awaiting update":
     system?.safe_mode?.active||!enabled?"New buys paused":healthy&&workers>=4?"Agents online":"Checking services";
   const can=!!d?.online && !desk.busy && !expired;
-  const active=opportunities.filter(o=>o.workflow_state==="OPPORTUNITY_SCORED" && Number(o.score)>=85 && o.proposed_action==="OPEN_LONG_CANDIDATE");
+  const threshold=market?.score_threshold??BUY_THRESHOLD;
+  const active=opportunities.filter(o=>o.workflow_state==="OPPORTUNITY_SCORED" && Number(o.score)>=threshold && o.proposed_action==="OPEN_LONG_CANDIDATE");
   const watch=opportunities.filter(o=>o.workflow_state==="OPPORTUNITY_MONITORING" && o.proposed_action==="MONITOR");
   const valid=/^[A-Z][A-Z0-9.\-]{0,8}$/.test(ticker)&&Number.isInteger(v)&&v>=1000&&v<=Math.min(cash,10000)&&!held(ticker)&&!buying(ticker);
   function signal(t:string){
@@ -43,10 +45,11 @@ export function PaperBudget({system,enabled,market,opportunities,cash,orders,hol
   }
   return <Panel title="Paper investing" action={<button className="desk-main" aria-expanded={show} onClick={()=>open(!show)}>{show?"Close":"Allocate to a stock"}</button>}>
     <div className="desk-meta"><strong className={status==="Agents online"?"gain":""}>{status}</strong> · {workers} workers · {watch.length} watching · {active.length} buy signals awaiting risk review{active.length?" · "+active.map(o=>o.ticker).join(", "):""}</div>
-    <p className="muted">{usd(cash)} cash · Set a budget for a stock you want the AI to review. An order requires an approved signal.</p>
+    <p><strong>{threshold}/100</strong> minimum score for risk review · <a href="/head/intelligence?tab=breakouts">See 7-session breakouts →</a></p>
+    <p className="muted">{usd(cash)} cash · Anyone can set a shared paper budget for a stock. An order requires an approved signal.</p>
     {show && <div className="budget-box">
-      {!d?.owner?<OwnerLogin refresh={desk.refresh}/>:<>
-        <div className="desk-between"><h3>{day(d.day)} · One US session</h3><SignOut/></div>
+      {!d?<p role="status">{desk.message||"Loading session…"}</p>:<>
+        <div className="desk-between"><h3>{day(d.day)} · One US session · Shared paper account</h3></div>
         <form className="desk-form" onSubmit={e=>{
           e.preventDefault();if(!can||!valid)return;
           if(!confirm){review(true);return;}

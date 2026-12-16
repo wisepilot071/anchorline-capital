@@ -43,3 +43,4 @@ def test_vwap_excludes_unfinished_bar():
     now = datetime(2026,12,14,14,32,23,tzinfo=timezone.utc)
     tape = AlpacaMarketData.session_tape(feed,"TEST",now.replace(minute=30,second=0),now)
     assert tape["session_vwap"] == "11.5" and tape["session_volume"] == 400
+    assert [b["close"] for b in tape["recent_minutes"]] == [10, 12]

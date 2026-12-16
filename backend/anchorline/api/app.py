@@ -343,8 +343,11 @@ def create_app() -> FastAPI:
         from anchorline.scheduler.calendar import current_or_next_session
         now = reference_now(s)
         session = current_or_next_session(s, now)
-        market = {"as_of": now.isoformat(), "review": [], "approved": [], "submitted": []}
+        market = {"as_of": now.isoformat(), "score_threshold": settings.SCORE_ELIGIBLE_THRESHOLD, "review": [], "approved": [], "submitted": []}
         if session:
+            from anchorline.scheduler.calendar import sessions
+            market["previous_sessions"] = [ss.day.isoformat() for ss in sessions(
+                s, session.day - timedelta(days=25), session.day - timedelta(days=1))][-7:]
             market.update(opens=session.open_utc.isoformat(), closes=session.close_utc.isoformat())
             if settings.RECURRING_PAPER_SESSIONS and settings.RUN_MODE == "PAPER":
                 market["exit_at"] = (session.close_utc - timedelta(minutes=settings.EXIT_BUFFER_MINUTES)).isoformat()
@@ -385,6 +388,8 @@ def create_app() -> FastAPI:
         trades = s.execute(select(CompletedTrade).where(CompletedTrade.position_id.in_(pids))).scalars().all() if pids else []
         entity_ids = [opportunity_id, opp.event_id] + ids + pids
         return {
+            "score_threshold": settings.SCORE_ELIGIBLE_THRESHOLD,
+            "breakout_7": (opp.enriched_snapshot or {}).get("market_context", {}).get("breakout_7"),
             "opportunity": row(opp), "event": row(ev) if ev else None,
             "evidence": [{**row(x), "url": a.canonical_url, "headline": a.headline, "publication_time": ser(a.published_at),
                           "excerpt": a.extracted_content[:600]} for x, a in evidence],

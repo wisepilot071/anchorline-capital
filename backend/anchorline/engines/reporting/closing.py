@@ -9,7 +9,7 @@ from anchorline.core.config import PERMANENT
 from anchorline.core.util import NY, ensure_utc
 from anchorline.database.models import (BrokerFill, DecisionProposal, EmailReport, EventEvidence,
                                        FinancialEvent, LotClosure, Opportunity, OrderIntent, Position)
-from anchorline.engines.reliability.ops import get_meta, set_meta
+from anchorline.engines.reliability.ops import get_meta
 from anchorline.scheduler.calendar import session_on
 from anchorline.scheduler.locks import held_lock
 
@@ -132,24 +132,6 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
     return f"{day:%d %b} paper close | {usd(net)} realized", "\n\n".join([intro,header]+sections)
 
 
-def preferences(s):
-    import httpx
-    from anchorline.tools.publish_dashboard import HOST
-    previous = s.scalar(select(EmailReport).where(EmailReport.report_type=="CLOSING",
-        EmailReport.delivery_status=="SENT",EmailReport.environment=="PAPER").order_by(EmailReport.generated_at.desc()))
-    saved = get_meta(s,"closing_preferences",{})
-    if previous and not saved:
-        try:
-            response = httpx.post(HOST+"/api/feedback",json={"code":previous.body.split("#review=")[-1].strip()},timeout=5)
-            data = response.raise_for_status().json().get("prefs")
-            if data and data["order"] in ("summary","trades") and data["tone"] in ("warm","brief") and data["zone"] in ("IST","ET"):
-                saved = {k:data[k] for k in ("order","tone","zone")}
-                set_meta(s,"closing_preferences",saved)
-        except (httpx.HTTPError,KeyError,ValueError,TypeError):
-            pass  # A dashboard outage must never prevent delivery.
-    return saved
-
-
 def check_close(s, ctx):
     from anchorline.engines.email.engine import EmailCommandEngine
     now = ctx.now()
@@ -189,11 +171,10 @@ def check_close(s, ctx):
                 if params.get("page_token")==chunk[-1]["id"]:
                     raise ValueError("Repeated broker page")
                 params["page_token"]=chunk[-1]["id"]
-            prefs = preferences(s)
+            prefs = get_meta(s,"closing_preferences",{})
             subject, body = compose(s,day,now,account,ctx.broker.list_positions(),len(ctx.broker.list_open_orders()),prefs,ids)
-            import secrets
             from anchorline.tools.publish_dashboard import HOST
-            body += "\n\nWhat would make the next report more useful?\nPrivate report and optional feedback\n"+HOST+"/head/email#review="+secrets.token_hex(32)
+            body += "\n\nWhat would make the next report more useful?\n"+HOST+"/head/email"
             rep = EmailReport(report_key=key,report_date=day,report_type="CLOSING",recipient=recipient,
                               subject=subject,body=body,environment="PAPER",data={"fills":len(ids)})
             s.add(rep)
