@@ -13,6 +13,7 @@ from decimal import Decimal
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from anchorline.database.base import research_checkpoint
 from anchorline.core.util import D, NY, ensure_utc, new_id, sha256_text
 from anchorline.database.audit import audit, emit, jsonable, transition
 from anchorline.database.models import (
@@ -295,7 +296,7 @@ class EnrichmentEngine:
         for eid in ids:
             opp = self.enrich_event(s, eid)
             if self.ctx.mode == "PAPER":
-                s.commit()
+                research_checkpoint(s)
             if opp:
                 out.append(opp.opportunity_id)
         now = self.ctx.now()
@@ -328,7 +329,7 @@ class EnrichmentEngine:
                 if refreshed:
                     out.append(refreshed.opportunity_id)
                 if self.ctx.mode == "PAPER":
-                    s.commit()
+                    research_checkpoint(s)
         return out
 
 

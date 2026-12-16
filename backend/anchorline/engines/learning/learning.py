@@ -282,6 +282,12 @@ class LearningEngine:
         pending = s.execute(select(CompletedTrade).outerjoin(TradeEvaluation, TradeEvaluation.trade_id == CompletedTrade.trade_id)
                             .where((TradeEvaluation.evaluation_id.is_(None)) | (TradeEvaluation.learning_status != "APPLIED"))).scalars().all()
         for t in pending:
+            # A manual or restored trade without a decision cannot teach the AI.
+            # Keep its rejection on record without rewriting it every cycle.
+            if not t.opening_decision_id:
+                prior = s.scalar(select(TradeEvaluation).where(TradeEvaluation.trade_id == t.trade_id))
+                if prior and prior.learning_status == "REJECTED:EVIDENCE_INCOMPLETE":
+                    continue
             try:
                 with s.begin_nested():
                     out.append(self.apply(s, t))

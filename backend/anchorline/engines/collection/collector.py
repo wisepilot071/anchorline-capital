@@ -14,6 +14,7 @@ from urllib.parse import parse_qsl, urlencode, urlparse, urlunparse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from anchorline.database.base import research_checkpoint
 from anchorline.core.ssrf import UnsafeURL, validate_url
 from anchorline.core.util import D, ensure_utc, normalize_body, normalize_headline, sha256_text
 from anchorline.database.audit import audit, emit
@@ -190,12 +191,18 @@ class CollectionEngine:
                 else:
                     resolve_incident(s, "budget_watch_feed", "Watchlist news available")
         stored = rejected = dup = 0
+        if ctx.mode == "PAPER":
+            research_checkpoint(s, local_only=True)
         tmap = self._ticker_map()
         for it in items:
             res = self._ingest(s, it, now, tmap)
+            if ctx.mode == "PAPER" and res == "STORED":
+                research_checkpoint(s, local_only=True)
             stored += res == "STORED"
             rejected += res == "REJECTED"
             dup += res == "DUPLICATE"
+        if ctx.mode == "PAPER":
+            research_checkpoint(s, local_only=True)
         filings = self._collect_filings(s, now, since, tmap, items)
         stored += filings
         set_meta(s, "news_cursor", now.isoformat())

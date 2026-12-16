@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from anchorline.database.base import research_checkpoint
 from anchorline.core.util import ensure_utc, normalize_body, normalize_headline, utcnow
 from anchorline.database.audit import audit, emit, transition
 from anchorline.database.models import ArticleClaim, EventEvidence, FinancialEvent, NewsArticle, NewsSource
@@ -221,6 +222,9 @@ class VerificationEngine:
                             for e, a, src in rows if e.role != "SYNDICATED"][:6]
         extraction = None
         if not reasons:
+            # NEWS_VALIDATING is resumable. Do not hold the SQLite writer during inference.
+            if self.ctx.mode == "PAPER":
+                research_checkpoint(s, local_only=True)
             res = run_llm_task(s, self.ctx, task="fact_extraction", schema=FactExtraction, opportunity_id=None,
                                payload={"event": {"ticker": ev.ticker, "title": ev.title}, "evidence": evidence_payload},
                                input_version=ev.event_id)
@@ -325,7 +329,7 @@ class VerificationEngine:
         for eid in sorted(set(touched) | set(pending)):
             results[eid] = self.verify_event(s, eid)
             if self.ctx.mode == "PAPER":
-                s.commit()
+                research_checkpoint(s)
         return results
 
 

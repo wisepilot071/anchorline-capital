@@ -70,3 +70,15 @@ def session_scope() -> Iterator[Session]:
 
 def is_postgres() -> bool:
     return get_engine().dialect.name == "postgresql"
+
+
+def research_checkpoint(s: Session, *, local_only: bool = False) -> None:
+    """Yield SQLite's single writer between resumable paper research units."""
+    local = s.get_bind().dialect.name == "sqlite"
+    if local or not local_only:
+        s.commit()
+    if local:
+        # sqlite3 busy handlers poll at up to 100 ms intervals. Give a waiting
+        # exit or heartbeat a turn before research starts another transaction.
+        import time
+        time.sleep(0.15)

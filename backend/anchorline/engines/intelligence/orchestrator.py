@@ -10,6 +10,7 @@ from __future__ import annotations
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from anchorline.database.base import research_checkpoint
 from anchorline.database.audit import audit, emit, jsonable, transition
 from anchorline.database.models import CriticReview, DecisionProposal, Opportunity, OpportunityScore
 from anchorline.domain.policy import get_active_policy
@@ -176,5 +177,5 @@ class IntelligenceEngine:
         for opp in s.execute(select(Opportunity).where(Opportunity.workflow_state == "DATA_ENRICHED")).scalars().all():
             out[opp.opportunity_id] = self.analyze(s, opp)
             if self.ctx.mode == "PAPER":
-                s.commit()
+                research_checkpoint(s)
         return out
