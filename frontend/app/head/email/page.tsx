@@ -2,69 +2,91 @@
 import { useEffect, useState } from "react";
 import Shell from "@/components/Shell";
 import { ErrorNote, Loading, Panel, Status } from "@/components/ui";
+import {useDesk, OwnerLogin, SignOut, type Prefs} from "@/components/OwnerDesk";
 import { usePoll } from "@/lib/usePoll";
 import { human, when } from "@/lib/format";
 
 const choices = {
-  order: ["Start with", ["summary","Profit and cash"], ["trades","Company trades"]],
-  tone: ["Writing style", ["warm","Conversational"], ["brief","Brief"]],
-  zone: ["Trade times", ["ET","New York"], ["IST","India"]]
+  order: ["Lead with", ["summary","Results and cash"], ["trades","Company trades"]],
+  tone: ["Writing style", ["warm","Conversational"], ["brief","Concise"]],
+  rank: ["Closing trade order", ["time","First trade first"], ["impact","Largest gain or loss first"]],
+  zone: ["Closing trade times", ["ET","New York (ET)"], ["IST","India (IST)"]]
 } as const;
-type Prefs = {order:string; tone:string; zone:string};
+const defaults:Prefs={order:"summary",tone:"warm",zone:"ET",rank:"time",note:""};
 type Report = {subject:string; report_id:string; generated_at:string; report_type:string; delivery_status:string};
 
-export default function Mail(){
-  const mail=usePoll<{reports:Report[]}>("/api/head/email",20000);
-  const [code,setCode]=useState("");
-  const [letter,setLetter]=useState<{subject:string;body:string}|null>(null);
-  const [prefs,setPrefs]=useState<Prefs>({order:"summary",tone:"warm",zone:"ET"});
-  const [note,setNote]=useState("");
-  async function feedback(token:string,save=false){
-    setNote(save?"Saving…":"Opening your report…");
-    try {
-      const res=await fetch("/api/feedback",{method:"POST",headers:{"Content-Type":"application/json"},
-        body:JSON.stringify({code:token,prefs:save?prefs:undefined})});
-      if(!res.ok) throw Error();
-      const data=await res.json();
-      if(!save){setLetter(data); if(data.prefs) setPrefs(data.prefs);}
-      setNote(save?"Saved for the next closing report.":"");
-    } catch {setNote(save?"Couldn’t save. Please try again.":"This private report is unavailable. If it just arrived, refresh in a minute.");}
+function Feedback({desk}:{desk:ReturnType<typeof useDesk>}){
+  const [prefs,change]=useState({...defaults,...desk.data?.prefs});
+  const [hint,explain]=useState("");
+  function suggest(note:string){
+    const patch:Partial<Prefs>={};
+    if(/brief|shorter|concise|less text/i.test(note))patch.tone="brief";
+    else if(/friendl|warm|conversational/i.test(note))patch.tone="warm";
+    if(/\bIST\b|india/i.test(note))patch.zone="IST";
+    else if(/\bET\b|new york/i.test(note))patch.zone="ET";
+    if(/trades? first|companies first/i.test(note))patch.order="trades";
+    else if(/summary first|cash first|results first/i.test(note))patch.order="summary";
+    if(/largest|biggest|impact/i.test(note))patch.rank="impact";
+    else if(/chronological|time order/i.test(note))patch.rank="time";
+    explain(Object.keys(patch).length?"Updated the choices above. Review them before saving.":"");
+    change({...prefs,...patch,note});desk.tell("");
   }
-  useEffect(()=>{
-    const key=location.hash.slice(8);
-    if(location.hash.startsWith("#review=")&&/^[a-f0-9]{64}$/.test(key)){
-      setCode(key); void feedback(key);
-    }
-  },[]);
-  return <Shell title="Email" sub="Closing reports go out automatically after each US session through 20 December 2026." allow={["INVESTMENT_HEAD"]}>
-    <ErrorNote error={mail.error}/>
-    {letter && <Panel title={letter.subject} hint="Sent copy">
-      <pre className="block" style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere",maxHeight:"none"}}>{letter.body.split("\nPrivate report and optional feedback")[0]}</pre>
-    </Panel>}
-    <Panel title="What would help next time?" hint="Optional feedback">
-      {letter ? <form onSubmit={e=>{e.preventDefault();void feedback(code,true)}} style={{display:"flex",gap:20,flexWrap:"wrap",alignItems:"end"}}>
-        {(Object.keys(choices) as (keyof Prefs)[]).map(k=>{
+  return <aside className="feedback-side">
+    <Panel title="For the next email">
+      <form className="desk-form stacked" onSubmit={e=>{e.preventDefault();void desk.save({op:"format",prefs});}}>
+        <p className="muted">Choose how future reports read. Sent messages stay unchanged.</p>
+        {(Object.keys(choices) as (keyof typeof choices)[]).map(k=>{
           const [label,...options]=choices[k];
-          return <label key={k} style={{display:"grid",gap:8}}>{label}
-            <select style={{background:"#162136",color:"white",padding:10,borderRadius:8}} value={prefs[k]} onChange={e=>{setNote("");setPrefs({...prefs,[k]:e.target.value})}}>
+          return <label key={k}>{label}
+            <select value={prefs[k]} onChange={e=>{change({...prefs,[k]:e.target.value});desk.tell("");}}>
               {options.map(([id,name])=><option key={id} value={id}>{name}</option>)}
             </select></label>;
         })}
-        <button type="submit" className="btn" disabled={note==="Saving…"}>Save for next report</button>
-      </form> : <p>Open the private link at the end of a closing email to read it here and choose the next report’s layout, writing style and time zone. No approval is needed for delivery.</p>}
-      <p role="status">{note}</p>
+        <label>What should change?
+          <textarea rows={4} maxLength={500} value={prefs.note} placeholder="Shorter, results first, largest moves first, times in IST…" onChange={e=>suggest(e.target.value)}/>
+        </label>
+        <p className="small muted">{hint||"The selected settings apply automatically. Other comments are saved as notes."}</p>
+        <button className="desk-main" disabled={desk.busy||!desk.data?.online}>Save feedback</button>
+        <p role="status">{desk.message||(!desk.data?.online?"Waiting for the paper service.":"")}</p>
+      </form>
     </Panel>
-    <Panel title="Report history" hint="Sent means Gmail accepted the message">
-      {!mail.data ? <Loading/> : !mail.data.reports.length ? <p>No reports yet.</p> :
-        <div className="rows">{mail.data.reports.map(r=>
-          <div className="row" key={r.report_id}>
-            <div style={{minWidth:0,overflowWrap:"anywhere"}}><div className="row-title">{r.subject}</div>
-              <div className="row-sub">{human(r.report_type)} · Created {when(r.generated_at)}</div>
-              {r.delivery_status==="SENT" && <a style={{color:"#77b6ff"}} target="_blank" rel="noreferrer"
-                href={"https://mail.google.com/mail/u/0/#search/"+encodeURIComponent('in:sent subject:"'+r.subject+'"')}>View in Gmail ↗</a>}
-            </div>
-            <div className="row-end"><Status tone={r.delivery_status==="SENT"?"ok":"warn"}>{human(r.delivery_status)}</Status></div>
-          </div>)}</div>}
-    </Panel>
-  </Shell>
+  </aside>;
+}
+export default function Mail(){
+  const mail=usePoll<{reports:Report[]}>("/api/head/email",30000);
+  const [review,key]=useState("");
+  const [id,select]=useState("");
+  useEffect(()=>{if(/^#review=[a-f0-9]{64}$/.test(location.hash))key(location.hash.slice(8));},[]);
+  const desk=useDesk(review);
+  const {data}=desk;
+  const copies=data?.letters||[];
+  const selected=copies.find(r=>r.id===id)||copies[0];
+  return <Shell title="Sent emails" sub="Read the original messages and shape future reports." allow={["INVESTMENT_HEAD"]}>
+    <div className="stack">
+      <ErrorNote error={mail.error}/>
+      {desk.loading?<Loading/>:!data?<Panel title="Read your reports"><OwnerLogin refresh={desk.refresh}/><p role="status">{desk.message}</p></Panel>:
+        <div className="desk-layout">
+          <div className="stack">
+            {selected?<Panel title={selected.subject} action={data.owner?<SignOut/>:null}>
+              <div className="desk-meta"><Status tone="ok">Gmail Sent</Status> · {human(selected.kind)} · {when(new Date(selected.sent).toISOString())}</div>
+              {copies.length>1&&<label className="desk-pick">Read another email
+                <select value={selected.id} onChange={e=>select(e.target.value)}>{copies.map(r=><option value={r.id} key={r.id}>{r.subject}</option>)}</select>
+              </label>}
+              <article className="desk-letter">{selected.body.split(/(https:\/\/[^\s]+)/g).map((t,i)=>t.startsWith("https://")?<a key={i} href={t} target="_blank" rel="noreferrer">{t}</a>:t)}</article>
+            </Panel>:<Panel title="Sent copies"><p>Waiting for Gmail verification.</p><SignOut/></Panel>}
+          </div>
+          <Feedback desk={desk}/>
+        </div>}
+      <Panel title="Report history" hint="Gmail Sent confirms sending, not inbox delivery">
+        {!mail.data?<Loading/>:<div className="rows">{mail.data.reports.map(r=>{
+          const copy=copies.find(c=>c.id===r.report_id);
+          const inner=<><div style={{minWidth:0}}><div className="row-title">{r.subject}</div>
+          <div className="row-sub">{human(r.report_type)} · {copy?"Sent "+when(new Date(copy.sent).toISOString()):"Created "+when(r.generated_at)}</div></div>
+          <div className="row-end"><Status tone={r.delivery_status==="SENT"?"ok":"warn"}>{human(r.delivery_status)}</Status></div></>;
+          return copy?<button className="row" key={r.report_id} onClick={()=>{select(copy.id);window.scrollTo({top:0,behavior:"smooth"});}}>{inner}</button>:
+            <div className="row" key={r.report_id}>{inner}</div>;
+        })}</div>}
+      </Panel>
+    </div>
+  </Shell>;
 }

@@ -1,4 +1,5 @@
 "use client";
+import { PaperBudget } from "@/components/PaperBudget";
 import { MarketWindow } from "@/components/MarketWindow";
 import { HoldingStrip } from "@/components/HoldingStrip";
 import { Company } from "@/components/Company";
@@ -14,6 +15,7 @@ import { recentActivity, todaySummary } from "@/lib/derive";
 export default function Overview() {
   const { data: d, error } = usePoll<any>("/api/head/overview", 15000);
   const port = usePoll<any>("/api/head/portfolio", 30000);
+  const system = usePoll<any>("/api/head/system",30000);
   const pipe = usePoll<any>("/api/head/pipeline", 30000);
   const intel = usePoll<any>("/api/head/intelligence", 60000);
   const mail = usePoll<any>("/api/head/email", 60000);
@@ -54,6 +56,7 @@ export default function Overview() {
             <HoldingStrip holdings={d.holdings} />
             <MarketWindow market={pipe.data?.market} inspect={drawer.open} />
 
+            <PaperBudget system={system.data} enabled={d.policy.values.new_positions_enabled} market={pipe.data?.market} opportunities={pipe.data?.opportunities||[]} cash={cash} orders={port.data?.orders||[]} holdings={d.holdings||[]} />
             <div className="split">
               <Panel title="Performance" action={<span className="legend-inline"><span className="ln" style={{ background: "#338ced" }} aria-hidden />Portfolio <span className="ln" style={{ background: "transparent", borderTop: "2px dashed #8b96a8" }} aria-hidden />Starting value</span>}>
                 <EquityChart points={d.equity_curve} initial={Number(s.initial_capital)} height={300} />

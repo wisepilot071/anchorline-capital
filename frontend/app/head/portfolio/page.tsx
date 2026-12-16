@@ -47,7 +47,7 @@ function Holdings({ d, onInspect }: { d: any; onInspect: (id: string, t?: string
                 <div>
                   <div className="row-title"><Company symbol={h.ticker} />{qty(h.quantity)} shares · {usd(h.latest_price)} per share · {usd(h.market_value)} total</div>
                   <div className="row-sub">Price as of {when(h.latest_price_at)}</div>
-                  <div className="row-sub">Bought at {usd(h.average_entry_price)} on {day(h.entry_session)} · must be sold by {when(h.exit_deadline_at, "ET")} · {equity ? ((Number(h.market_value) / equity) * 100).toFixed(1) : "—"}% of portfolio</div>
+                  <div className="row-sub">Bought at {usd(h.average_entry_price)} on {day(h.entry_session)} · scheduled exit starts {when(h.exit_deadline_at, "ET")} · {equity ? ((Number(h.market_value) / equity) * 100).toFixed(1) : "—"}% of portfolio</div>
                 </div>
                 <div className="row-end"><span className={`figure ${signClass(h.unrealized_pnl)}`}>{signedUsd(h.unrealized_pnl)}</span><span className="note">{!h.opportunity_id ? "Manual entry" : h.thesis_status === "THESIS_VALID" ? "reason still holds" : h.thesis_status ? human(h.thesis_status).toLowerCase() : "not yet realised"}{h.reconciliation_status && h.reconciliation_status !== "RECONCILED" ? ` · ${human(h.reconciliation_status).toLowerCase()}` : ""}</span></div>
               </button>

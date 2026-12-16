@@ -72,6 +72,7 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
     for fill in fills:
         groups[fill.ticker][fill.order_intent_id].append(fill)
     rows, links = [], []
+    impact = {}
     for ticker, orders in groups.items():
         trades, reasons = [], []
         pnl = Decimal(0)
@@ -101,6 +102,7 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
                 losses += sum(min(m.realized_pnl,0) for m in matches)
                 trades[-1] += " ("+EXITS.get(order.exit_reason,(order.exit_reason or "exit").lower().replace("_"," "))+")"
         label = f"{name} ({ticker})" if name!=ticker else ticker
+        impact[len(rows)] = abs(pnl)
         rows.append(f"{label} · {usd(pnl)} realized\n"+"  /  ".join(trades)+"\n"+" ".join(dict.fromkeys(reasons)))
     net = gains+losses-fees
     summary = (f"Gross profit {usd(gains)}  |  Gross loss {usd(abs(losses))}\n"
@@ -117,6 +119,8 @@ def compose(s, day, now, account, positions, pending, prefs, broker_ids=None):
             status = "No positions or orders are open."
     intro = "Hi team,\n\nHere’s how the paper account finished today." if prefs.get("tone")!="brief" else "Hi team,"
     header = f"{day:%A, %d %B %Y} · US session\nChecked {now.astimezone(tz):%d %b, %H:%M} {zone}. Trade times are {zone}."
+    if prefs.get("rank") == "impact" and impact:
+        rows = [rows[i] for i in sorted(impact, key=impact.get, reverse=True)]
     details = "\n\n".join(rows)
     sections = [summary+"\n"+status,details]
     if prefs.get("order")=="trades":
@@ -134,7 +138,7 @@ def preferences(s):
     previous = s.scalar(select(EmailReport).where(EmailReport.report_type=="CLOSING",
         EmailReport.delivery_status=="SENT",EmailReport.environment=="PAPER").order_by(EmailReport.generated_at.desc()))
     saved = get_meta(s,"closing_preferences",{})
-    if previous:
+    if previous and not saved:
         try:
             response = httpx.post(HOST+"/api/feedback",json={"code":previous.body.split("#review=")[-1].strip()},timeout=5)
             data = response.raise_for_status().json().get("prefs")

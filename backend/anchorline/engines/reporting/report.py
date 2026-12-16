@@ -269,7 +269,8 @@ class ReportingEngine:
         return " ".join(parts)
 
     # ------------------------------------------------------------ generate + send
-    def paper_message(self, data, day):
+    def paper_message(self, data, day, prefs=None):
+        prefs = prefs or {}
         def money(value):
             return f"${Decimal(value):,.2f}" if value is not None else "unavailable"
 
@@ -313,6 +314,10 @@ class ReportingEngine:
         stats = summary["trade_stats"]
         lines.extend(["", f"We have closed {stats['completed_trades']} of the {stats['target']} trades needed for the review.",
                       "", "Regards,", "Anchorline Capital"])
+        if prefs.get("tone") == "brief":
+            lines[2] = f"Paper value {money(summary['equity'])} · Cash {money(summary['cash'])} · Change {money(summary['total_pnl'])}"
+        if prefs.get("order") == "trades" and (opened or closed):
+            lines.insert(-5, lines.pop(2))
         return subject, "\n".join(lines)
 
     def generate(self, s: Session, *, report_type: str = "DAILY", report_date=None, related_email_id: str | None = None) -> EmailReport:
@@ -350,7 +355,7 @@ class ReportingEngine:
         subject = (f"[Anchorline{tag}] Daily report {report_date.isoformat()}" if report_type == "DAILY"
                    else f"[Anchorline{tag}] Portfolio report (requested)")
         if env == "PAPER":
-            subject, body = self.paper_message(data, report_date)
+            subject, body = self.paper_message(data, report_date, get_meta(s,"closing_preferences",{}))
             if report_type != "DAILY":
                 subject = "Requested update | " + subject
         rep = EmailReport(report_key=key, report_type=report_type, report_date=report_date,

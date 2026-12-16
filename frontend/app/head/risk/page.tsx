@@ -194,7 +194,7 @@ function Email({ m }: { m: any }) {
         )}
       </Panel>
       <Drawer open={!!report} onClose={() => setReport(null)} title={report?.subject || "Report"} sub={report ? `${human(report.report_type)} · ${when(report.generated_at)}${report.recipient ? " · to " + report.recipient : ""}` : undefined}>
-        {report && <pre className="block" style={{ marginTop: 16, maxHeight: "none" }}>{report.body || "The public dashboard shows delivery status only. Message contents are private."}</pre>}
+        {report && <pre className="block" style={{ marginTop: 16, maxHeight: "none" }}>{report.body || <a href="/head/email">Read sent emails and give feedback →</a>}</pre>}
       </Drawer>
     </div>
   );

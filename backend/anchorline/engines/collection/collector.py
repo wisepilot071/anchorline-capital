@@ -173,6 +173,22 @@ class CollectionEngine:
                 failures.append({"provider": prov.name, "error": str(exc)[:200]})
                 raise_incident(s, severity="MEDIUM", component=self.component, dedupe_key=f"news_provider_failure:{prov.name}",
                                description=f"news provider {prov.name} failed: {str(exc)[:200]}")
+        if ctx.mode == "PAPER" and providers_used:
+            from anchorline.engines.risk.allocation import allocations
+            from anchorline.scheduler.calendar import current_or_next_session
+            symbols = list(allocations(s, current_or_next_session(s, now)))
+            if symbols:
+                # Route budgeted stocks through normal deduplication and evidence checks.
+                try:
+                    extra = prov.fetch_latest(now - timedelta(hours=min(12, ctx.settings.NEWS_FRESHNESS_HOURS)),
+                                              symbols, limit=8)
+                    items.extend(item for item in extra if set(item.symbols).intersection(symbols))
+                    record_usage(s, provider=prov.name, mode=ctx.mode, category="news", request_type="budget_watch")
+                except Exception:
+                    raise_incident(s, severity="MEDIUM", component=self.component, dedupe_key="budget_watch_feed",
+                                   description="Additional paper watchlist news unavailable")
+                else:
+                    resolve_incident(s, "budget_watch_feed", "Watchlist news available")
         stored = rejected = dup = 0
         tmap = self._ticker_map()
         for it in items:

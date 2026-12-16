@@ -162,6 +162,13 @@ class RiskEngine:
         min_reserve = max(D(vals["min_cash_reserve_usd"]), Decimal("0.01"))  # cash must stay strictly positive
         cash_room = cash - reserved_all - min_reserve - COST_BUFFER
         budget = min(room, cash_room, MAX_ENTRY_USD)
+        if self.ctx.mode == "PAPER":
+            from anchorline.engines.risk.allocation import allocations
+            caps = allocations(s, current_or_next_session(s, self.ctx.now()))
+            if ticker in caps:
+                budget = min(budget, D(caps[ticker]))
+                _check(res, "owner_budget", MIN_ENTRY_USD <= D(caps[ticker]) <= MAX_ENTRY_USD,
+                       "INVALID_OWNER_BUDGET", caps[ticker])
         qty = (budget / limit_price).to_integral_value(rounding=ROUND_DOWN) if budget > 0 else Decimal("0")
         adv = (self._opp_snapshot or {}).get("liquidity_context", {}).get("avg_daily_volume_20d")
         liquidity_cap = (D(adv) * self.ctx.settings.MAX_ORDER_PCT_OF_ADV).to_integral_value(rounding=ROUND_DOWN) if adv else Decimal("0")
@@ -233,6 +240,13 @@ class RiskEngine:
                 intent = s.get(OrderIntent, exclude_intent_id)
                 # Submission keeps the original limit and quantity unless downsizing.
                 if intent and intent.quantity <= res.quantity:
+                    if self.ctx.mode == "PAPER":
+                        from anchorline.engines.risk.allocation import allocations
+                        caps = allocations(s, current_or_next_session(s, self.ctx.now()))
+                        if opp.ticker in caps:
+                            _check(res, "retained_owner_budget", intent.limit_price is not None
+                                   and intent.quantity * intent.limit_price <= D(caps[opp.ticker]),
+                                   "OWNER_BUDGET_EXCEEDED")
                     _check(res, "retained_entry_value_usd",
                            intent.limit_price is not None
                            and intent.quantity * min(ask, intent.limit_price) >= MIN_ENTRY_USD

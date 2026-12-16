@@ -127,6 +127,10 @@ if __name__ == "__main__":
     parser.add_argument("--local", action="store_true")
     parser.add_argument("--loop", action="store_true")
     args = parser.parse_args()
+    if args.loop and not args.local:
+        import threading
+        from anchorline.tools.desk import run
+        threading.Thread(target=run, daemon=True, name="owner-desk").start()
     while True:
         try:
             publish("http://127.0.0.1:3100" if args.local else HOST)
